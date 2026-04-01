@@ -136,7 +136,7 @@ These tests follow best practices:
 ### Import Errors
 If you encounter import errors, ensure you're running from the project root:
 ```bash
-cd /path/to/docker_publish
+cd sonarr-analyzer
 python -m pytest tests/
 ```
 

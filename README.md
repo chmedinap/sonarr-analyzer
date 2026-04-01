@@ -1,11 +1,50 @@
-# 📊 Sonarr Analyzer v0.3
+# 📊 Sonarr Analyzer
 
 [![Docker Hub](https://img.shields.io/docker/pulls/martitoci/sonarr-analyzer.svg)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
-[![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/latest)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
+[![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/v0.3.0)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
 [![Python Version](https://img.shields.io/badge/python-3.11-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 
-A web application built with Streamlit for analyzing average file size per episode across TV series managed by Sonarr. **Version 0.3 introduces user authentication, role-based access control, and secure per-user encrypted token storage!**
+A web application built with Streamlit for analyzing average file size per episode across TV series managed by Sonarr. Includes user authentication, role-based access control, and secure per-user encrypted token storage.
+
+---
+
+## 📋 Table of Contents
+
+- [Prerequisites](#-prerequisites)
+- [Quick Start](#-quick-start-with-docker)
+- [Screenshots](#-screenshots)
+- [Usage Guide](#-usage-guide)
+- [Authentication Flow](#-authentication-flow)
+- [User Management](#-user-management-admin-only)
+- [Token Security](#-token-security)
+- [Running Your First Analysis](#-running-your-first-analysis)
+- [Historical Data](#-using-historical-data)
+- [Running Tests](#-running-tests)
+- [Data Persistence](#-data-persistence)
+- [Understanding the Results](#-understanding-the-results)
+- [Configuration](#-configuration)
+- [Docker Image Details](#-docker-image-details)
+- [Troubleshooting](#-troubleshooting)
+- [Use Cases](#-use-cases)
+- [Building from Source](#-building-from-source)
+- [Version History](#-version-history)
+- [Contributing](#-contributing)
+- [License](#-license)
+- [Acknowledgments](#-acknowledgments)
+- [Support](#-support)
+- [Quick Commands Reference](#-quick-commands-reference)
+
+---
+
+## ✅ Prerequisites
+
+Before you start, make sure you have:
+
+- **Docker** v20.10+ installed ([Get Docker](https://docs.docker.com/get-docker/))
+- **Docker Compose** v2.0+ (included with Docker Desktop; for Linux, install the `docker-compose-plugin`)
+- A running **Sonarr** instance with API access
+- Your Sonarr **API key** (Settings → General → Security)
 
 ---
 
@@ -33,8 +72,6 @@ docker run -d \
 Create a `docker-compose.yml` file:
 
 ```yaml
-version: '3.8'
-
 services:
   sonarr-analyzer:
     image: martitoci/sonarr-analyzer:latest
@@ -54,46 +91,6 @@ Then run:
 ```bash
 docker-compose up -d
 ```
-
----
-
-## ✨ What's New in v0.3
-
-### 🔐 User Authentication System
-- **Secure login/logout** functionality
-- **Bcrypt password hashing** (12 rounds)
-- **First-run admin creation** flow
-- **Session management** with persistent login
-
-### 👥 Role-Based Access Control
-- **Admin Role:**
-  - Full access to all features
-  - Can create/manage users
-  - Can configure Sonarr connections
-  - Can run analyses and view history
-
-- **Read-Only Role:**
-  - Can view analysis results
-  - Can view historical data
-  - Cannot modify settings
-  - Cannot run new analyses
-
-### 🔑 Secure Token Management
-- **Per-user encrypted storage** using Fernet (AES-128)
-- **Master encryption key** generated on first startup
-- **Automatic token decryption** on login
-- **Separate configurations** per user
-
-### 📊 Enhanced Visualizations
-- **Two decimal place formatting** for all file sizes
-- **Improved metric displays** with consistent formatting
-- **Better comparison charts** with precise values
-
-### 🧪 Comprehensive Testing
-- **60+ unit tests** covering all functionality
-- **Integration tests** for complete workflows
-- **Role enforcement tests**
-- **Security validation tests**
 
 ---
 
@@ -449,7 +446,7 @@ Access at: http://localhost:9000
 
 - **Base Image:** python:3.11-slim
 - **Architecture:** linux/amd64, linux/arm64
-- **Size:** ~280 MB (includes new dependencies)
+- **Size:** ~280 MB
 - **User:** Non-root (UID 1000)
 - **Health Check:** Built-in (Python-based, no curl required)
 
@@ -467,7 +464,7 @@ Access at: http://localhost:9000
 
 ### Tags
 
-- `latest` - Latest stable release (v0.3)
+- `latest` - Latest stable release
 - `v0.3.0` - Specific version
 - `v0.3` - Major version
 
@@ -489,7 +486,13 @@ docker pull martitoci/sonarr-analyzer:latest
 
 **Solutions:**
 1. Verify credentials (case-sensitive)
-2. If forgotten, no password recovery yet - need to recreate user database
+2. If the password is forgotten and you have no other admin account, recreate the user database:
+   ```bash
+   docker exec sonarr-analyzer rm /app/data/users.db
+   docker restart sonarr-analyzer
+   # The app will prompt you to create a new admin on next visit
+   ```
+   > ⚠️ This deletes all user accounts. Sonarr tokens and history are preserved.
 3. Check logs: `docker logs sonarr-analyzer`
 
 ### Database Permission Error with Bind Mounts
@@ -670,7 +673,7 @@ docker pull martitoci/sonarr-analyzer:latest
 1. Admin creates accounts for family members
 2. Each user configures their own Sonarr instance
 3. Read-only users can view but not modify
-4. Separate histories per user
+4. Each user has their own separate analysis history
 ```
 
 ---
@@ -685,14 +688,14 @@ git clone https://github.com/chmedinap/sonarr-analyzer.git
 cd sonarr-analyzer
 
 # Build the image
-docker build -t sonarr-analyzer:v0.3 .
+docker build -t sonarr-analyzer:local .
 
 # Run your build
 docker run -d \
   --name sonarr-analyzer \
   -p 8501:8501 \
   -v sonarr-data:/app/data \
-  sonarr-analyzer:v0.3
+  sonarr-analyzer:local
 ```
 
 ### Building in GitHub Codespaces
@@ -701,7 +704,7 @@ The Dockerfile is fully compatible with GitHub Codespaces:
 
 ```bash
 # In Codespaces terminal
-docker build -t sonarr-analyzer:v0.3 .
+docker build -t sonarr-analyzer:local .
 
 # Or use docker-compose
 docker-compose build
@@ -778,8 +781,8 @@ MIT License - See LICENSE file for details
 ## 📞 Support
 
 - 🐳 **Docker Hub:** https://hub.docker.com/r/martitoci/sonarr-analyzer
-- 📧 **Issues:** GitHub Issues
-- 💬 **Discussions:** GitHub Discussions
+- 📧 **Issues:** https://github.com/chmedinap/sonarr-analyzer/issues
+- 💬 **Discussions:** https://github.com/chmedinap/sonarr-analyzer/discussions
 - 📖 **Documentation:** This README + `/tests/README.md`
 
 ---
@@ -819,8 +822,4 @@ docker run -d --name sonarr-analyzer -p 8501:8501 -v sonarr-data:/app/data marti
 
 **Made with ❤️ for the Sonarr community**
 
-*Secure, analyze, and optimize your Sonarr library with confidence!* 📊✨
-
-**Version 0.3 - Now with Authentication & Role-Based Access!**
-
-**Docker Hub:** https://hub.docker.com/r/martitoci/sonarr-analyzer
+*Secure, analyze, and optimize your Sonarr library with confidence!*
