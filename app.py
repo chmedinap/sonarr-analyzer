@@ -566,7 +566,10 @@ def show_token_config_page():
             else:
                 with st.spinner("Testing..."):
                     ok, msg = test_sonarr_connection(sonarr_url, api_key)
-                st.success(f"✅ {msg}") if ok else st.error(f"❌ {msg}")
+                if ok:
+                    st.success(f"✅ {msg}")
+                else:
+                    st.error(f"❌ {msg}")
     with c2:
         if st.button("💾 Save Instance", type="primary"):
             if not sonarr_url or not api_key or not new_name:
@@ -695,7 +698,10 @@ def show_analysis_page():
                 ok, msg = st.session_state.history_db.save_analysis(
                     user_id, analysis_df, stats, overwrite=True, instance_name=inst
                 )
-                st.success(f"💾 {msg}") if ok else st.warning(f"⚠️ {msg}")
+                if ok:
+                    st.success(f"💾 {msg}")
+                else:
+                    st.warning(f"⚠️ {msg}")
 
             st.session_state["analysis_df"] = analysis_df
             st.session_state["episodefile_df"] = episodefile_df
@@ -1143,7 +1149,10 @@ def show_history_page():
                 if st.button("🗑️ Delete Analysis", type="secondary"):
                     if st.session_state.get("confirm_delete", False):
                         ok, msg = db.delete_analysis(user_id, date_to_delete, inst)
-                        st.success(msg) if ok else st.error(msg)
+                        if ok:
+                            st.success(msg)
+                        else:
+                            st.error(msg)
                         st.session_state.confirm_delete = False
                         st.rerun()
                     else:
@@ -1154,7 +1163,10 @@ def show_history_page():
                 days_to_keep = st.number_input("Keep last N days", min_value=7, max_value=365, value=90)
                 if st.button("🧹 Cleanup"):
                     ok, msg = db.cleanup_old_data(user_id, days_to_keep, inst)
-                    st.success(msg) if ok else st.error(msg)
+                    if ok:
+                        st.success(msg)
+                    else:
+                        st.error(msg)
 
             st.markdown("---")
             if st.button("📥 Export History to CSV"):
@@ -1191,7 +1203,10 @@ def show_user_management_page():
             st.error("Please fill in all fields")
         else:
             ok, msg = user_mgr.create_user(new_username, new_password, new_role)
-            st.success(msg) if ok else st.error(msg)
+            if ok:
+                st.success(msg)
+            else:
+                st.error(msg)
             if ok:
                 st.rerun()
 
@@ -1210,7 +1225,10 @@ def show_user_management_page():
             if user["id"] != st.session_state.user["id"]:
                 if st.button("🗑️ Delete User", key=f"del_user_{user['id']}"):
                     ok, msg = user_mgr.delete_user(user["id"])
-                    st.success(msg) if ok else st.error(msg)
+                    if ok:
+                        st.success(msg)
+                    else:
+                        st.error(msg)
                     if ok:
                         st.rerun()
             else:
@@ -1311,7 +1329,10 @@ def show_scheduler_page():
                                   key="sched_freq")
         if st.button("💾 Save Schedule", type="primary"):
             ok, msg = db.save_schedule(user_id, sched_instance, freq_hours)
-            st.success(msg) if ok else st.error(msg)
+            if ok:
+                st.success(msg)
+            else:
+                st.error(msg)
             if ok:
                 st.rerun()
 
