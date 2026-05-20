@@ -53,32 +53,11 @@ class UserManager:
         """
         )
 
-        # User sessions table (for tracking active sessions)
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                session_token TEXT UNIQUE NOT NULL,
-                created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users (id)
-            )
-        """
-        )
-
         # Create indexes
         cursor.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_username
             ON users(username)
-        """
-        )
-
-        cursor.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_session_token
-            ON sessions(session_token)
         """
         )
 

@@ -2,10 +2,9 @@ version: '3.8'
 
 services:
   sonarr-analyzer:
-    # Use Docker Hub image (recommended)
     image: martitoci/sonarr-analyzer:latest
 
-    # Or build locally:
+    # To build locally from source instead of pulling from Hub:
     # build:
     #   context: .
     #   dockerfile: Dockerfile

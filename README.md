@@ -1,25 +1,29 @@
 # 📊 Sonarr Analyzer
 
 [![Docker Hub](https://img.shields.io/docker/pulls/martitoci/sonarr-analyzer.svg)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
-[![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/v0.3.0)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
+[![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/v0.4.0)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
 [![Python Version](https://img.shields.io/badge/python-3.11-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 
-A web application built with Streamlit for analyzing average file size per episode across TV series managed by Sonarr. Includes user authentication, role-based access control, and secure per-user encrypted token storage.
+A web application built with Streamlit for analyzing and monitoring your Sonarr library. Track episode file sizes, detect outliers, compare historical analyses, forecast storage growth, and manage multiple Sonarr instances — all from a single, multi-user interface with role-based access control and encrypted credential storage.
 
 ---
 
 ## 📋 Table of Contents
 
+- [What's New in v0.4](#-whats-new-in-v04)
 - [Prerequisites](#-prerequisites)
 - [Quick Start](#-quick-start-with-docker)
 - [Screenshots](#-screenshots)
 - [Usage Guide](#-usage-guide)
 - [Authentication Flow](#-authentication-flow)
+- [User Roles](#-user-roles)
 - [User Management](#-user-management-admin-only)
+- [Multi-Instance Support](#-multi-instance-support)
 - [Token Security](#-token-security)
 - [Running Your First Analysis](#-running-your-first-analysis)
 - [Historical Data](#-using-historical-data)
+- [Scheduled Analysis](#-scheduled-analysis)
 - [Running Tests](#-running-tests)
 - [Data Persistence](#-data-persistence)
 - [Understanding the Results](#-understanding-the-results)
@@ -31,9 +35,19 @@ A web application built with Streamlit for analyzing average file size per episo
 - [Version History](#-version-history)
 - [Contributing](#-contributing)
 - [License](#-license)
-- [Acknowledgments](#-acknowledgments)
-- [Support](#-support)
 - [Quick Commands Reference](#-quick-commands-reference)
+
+---
+
+## 🆕 What's New in v0.4
+
+- **📊 Dashboard** — Overview with key metrics and comparisons from the last two analyses
+- **🎬 Episode Breakdown** — Per-episode file detail within the current analysis result
+- **📈 Storage Forecast** — Linear regression trend to project future storage needs
+- **🎞️ Codec Distribution** — Historical view of storage usage grouped by quality profile
+- **🏠 Multi-Instance Sonarr** — Manage multiple Sonarr servers per user with separate history
+- **⏰ Scheduled Analysis** — Configure automatic analyses per instance (hourly/daily/weekly)
+- **🔒 Profile & Password Change** — Each user can update their own password
 
 ---
 
@@ -42,7 +56,7 @@ A web application built with Streamlit for analyzing average file size per episo
 Before you start, make sure you have:
 
 - **Docker** v20.10+ installed ([Get Docker](https://docs.docker.com/get-docker/))
-- **Docker Compose** v2.0+ (included with Docker Desktop; for Linux, install the `docker-compose-plugin`)
+- **Docker Compose** v2.0+ (included with Docker Desktop)
 - A running **Sonarr** instance with API access
 - Your Sonarr **API key** (Settings → General → Security)
 
@@ -69,7 +83,7 @@ docker run -d \
 
 ### Using Docker Compose
 
-Create a `docker-compose.yml` file:
+Save this as `docker-compose.yml` and run `docker compose up -d`:
 
 ```yaml
 services:
@@ -84,12 +98,6 @@ services:
 
 volumes:
   sonarr-data:
-```
-
-Then run:
-
-```bash
-docker-compose up -d
 ```
 
 ---
@@ -113,22 +121,15 @@ docker-compose up -d
 1. **Start the container** (see Quick Start above)
 2. **Open your browser:** http://localhost:8501
 3. **Create Admin Account:**
-   - On first launch, you'll see the "Create Admin Account" screen
-   - Enter username (min 3 characters)
-   - Enter password (min 8 characters)
-   - Confirm password
+   - On first launch you'll see the "Create Admin Account" screen
+   - Enter username (min 3 characters) and password (min 8 characters)
    - Click "Create Admin Account"
-
-4. **Login:**
-   - Enter your admin credentials
-   - Click "Login"
-
+4. **Login** with your new admin credentials
 5. **Configure Sonarr:**
-   - Go to "🔑 Configuration" in sidebar
-   - Enter Sonarr URL (e.g., `http://192.168.1.10:8989`)
-   - Enter API Key (from Sonarr → Settings → General → Security)
-   - Choose to save encrypted or use without saving
-   - Click "Save Configuration"
+   - Go to "🔑 Configuration" in the sidebar
+   - Add your first Sonarr instance (URL + API Key)
+   - Give it a name (e.g., `home`, `remote`)
+6. **Activate the instance** and run your first analysis
 
 ---
 
@@ -144,165 +145,148 @@ Start App → Create Admin Screen → Create Admin → Login Screen → Dashboar
 Start App → Login Screen → Enter Credentials → Dashboard
 ```
 
-### User Roles
+---
+
+## 👤 User Roles
 
 | Feature | Admin | Read-Only |
 |---------|-------|-----------|
 | Login | ✅ | ✅ |
-| Configure Sonarr Token | ✅ | ✅ |
+| Dashboard | ✅ | ✅ |
+| Configure Sonarr Instances | ✅ | ✅ |
 | Run Analysis | ✅ | ❌ |
 | View Current Results | ✅ | ✅ |
+| Episode Breakdown | ✅ | ✅ |
 | View Historical Data | ✅ | ✅ |
-| Create Users | ✅ | ❌ |
-| Manage Users | ✅ | ❌ |
+| Storage Forecast | ✅ | ✅ |
+| Codec Distribution | ✅ | ✅ |
+| Configure Scheduler | ✅ | ❌ |
+| Change Own Password | ✅ | ✅ |
+| Create / Manage Users | ✅ | ❌ |
 | Delete Analysis Data | ✅ | ❌ |
 
 ---
 
 ## 👥 User Management (Admin Only)
 
-### Create New Users
-
 1. Login as admin
-2. Go to "👥 User Management" in sidebar
-3. Enter username, password, and role
-4. Click "Create User"
+2. Go to "👥 User Management" in the sidebar
+3. Create users with username, password, and role (`admin` or `readonly`)
+4. View all users (created date, last login)
+5. Delete users (cannot delete yourself or the last admin)
 
-### Manage Existing Users
+---
 
-1. View all users in the management page
-2. See user details (created date, last login)
-3. Delete users (except yourself and last admin)
+## 🌐 Multi-Instance Support
+
+Each user can add and manage multiple Sonarr instances independently.
+
+### Adding an Instance
+
+1. Go to "🔑 Configuration"
+2. Under **Add / Update Instance**, enter:
+   - **Instance name** (e.g., `home`, `4k`, `remote`)
+   - **Sonarr URL**
+   - **API Key**
+3. Click **Save Instance**
+
+### Switching Instances
+
+- Use the **Active Instance** selector at the top of the Configuration page
+- All analyses, history, and schedules are stored separately per instance
+
+### Deleting an Instance
+
+- Select the instance and click **Delete Instance**
+- This removes the saved credentials; historical data is preserved
 
 ---
 
 ## 🔑 Token Security
 
-### How It Works
+- Each user's Sonarr URL and API key are encrypted with **Fernet (AES-128 CBC)** before being stored in SQLite
+- A master encryption key is generated on first startup and stored in `/app/data/.master.key`
+- Tokens are decrypted in-session only — never stored in plain text
 
-1. **Master Key Generation:**
-   - On first startup, a master encryption key is generated
-   - Stored in `/app/data/.master.key`
-   - Used to encrypt all user tokens
+### Best Practices
 
-2. **Token Storage:**
-   - Each user's Sonarr URL + API key is encrypted
-   - Stored in SQLite database (`/app/data/tokens.db`)
-   - Encrypted with Fernet (AES-128 in CBC mode)
-
-3. **Token Usage:**
-   - On login, user's token is automatically decrypted
-   - Used for API calls during session
-   - Never stored in plain text
-
-### Security Best Practices
-
-✅ **DO:**
-- Use strong passwords (8+ characters, mix of letters/numbers/symbols)
-- Keep your data volume backed up
-- Use HTTPS if exposing to internet
-- Regularly update the Docker image
-
-❌ **DON'T:**
-- Share your master encryption key
-- Use simple passwords
-- Expose port 8501 directly to internet without reverse proxy
-- Delete the data volume unless backing up first
+✅ Use strong passwords · Back up your data volume · Use HTTPS behind a reverse proxy  
+❌ Don't share the master key · Don't expose port 8501 directly to the internet
 
 ---
 
 ## 📊 Running Your First Analysis
 
-1. **Login** with your credentials
-2. **Configure Sonarr** (if not done already)
-3. **Go to "🔍 Analysis"** in sidebar
-4. **Configure options** (optional):
+1. **Login** and ensure an instance is active (see Configuration)
+2. **Go to "🔍 Analysis"** in the sidebar
+3. **Configure options** (optional):
    - Request timeout
    - Z-Score threshold
-   - Absolute threshold
+   - Absolute threshold (MB)
    - Enable "Save to history"
-5. **Click "🚀 Run Analysis"**
-6. **Wait for progress** (shows processing status)
-7. **Explore results:**
-   - **Table:** All series with detailed metrics
-   - **Charts:** Visual representations
-   - **Outliers:** Series with unusually large files
+4. **Click "🚀 Run Analysis"**
+5. **Explore results across 4 tabs:**
+   - **Table** — All series with detailed metrics
+   - **Charts** — Visual representations (size distribution, top series)
+   - **Episode Breakdown** — Per-episode file detail for each series
+   - **Outliers** — Series with unusually large files
 
 ---
 
 ## 📈 Using Historical Data
 
-### View All Analyses
+Navigate to "📈 Historical Data" in the sidebar. Five tabs are available:
 
-1. Go to "📈 Historical Data" in sidebar
-2. Tab: "📅 All Analyses"
-3. See:
-   - Table of all past analyses
-   - Storage evolution chart
-   - Average size trends chart
+### All Analyses
+Overview table of every saved analysis with storage evolution and average-size trend charts.
 
-### Compare Two Dates
+### Compare Dates
+Select two past dates to compare. See new/removed series, storage delta, and a top-changers chart. Download as CSV.
 
-1. Tab: "🔄 Compare Dates"
-2. Select two dates to compare
-3. Click "🔄 Compare"
-4. Review:
-   - Summary metrics (new/removed series, storage change)
-   - Detailed comparison table
-   - Top changers chart
-5. Download comparison CSV
+### Trends
+Select a series and view its total size, episode count, and average size over time.
 
-### Track Series Trends
+### Codec Distribution
+Stacked area chart showing storage breakdown by quality profile (codec) over time.
 
-1. Tab: "📈 Trends"
-2. Select a series to track
-3. Click "📊 Show Trend"
-4. View time series charts:
-   - Total size evolution
-   - Episode count changes
-   - Average size per episode
+### Storage Forecast
+Linear regression projection of total library size. Estimates when you'll hit storage milestones.
+
+---
+
+## ⏰ Scheduled Analysis
+
+Sonarr Analyzer supports **passive scheduling**: analyses run automatically when the app is loaded (no background process needed).
+
+### Configuring a Schedule
+
+1. Go to "⏰ Scheduler" in the sidebar
+2. Select a frequency: every **1 h**, **6 h**, **12 h**, **24 h**, **48 h**, or **168 h (weekly)**
+3. Click **Save Schedule**
+4. The next run time is displayed; the analysis triggers on the next page load after that time
+
+### Notes
+
+- Each instance has its own schedule
+- Results are saved to history automatically
+- The scheduler tab shows the last run time and current status
 
 ---
 
 ## 🧪 Running Tests
 
-The application includes comprehensive tests to ensure reliability and security.
-
-### Using pytest (Recommended)
-
 ```bash
-# Install test dependencies
+# Install dependencies
 pip install -r requirements.txt
 
 # Run all tests
 pytest -v
 
-# Run specific test file
-pytest tests/test_auth.py -v
-
 # Run with coverage
 pytest --cov=. --cov-report=html tests/
 ```
 
-### Using unittest
-
-```bash
-# Run all tests
-python -m unittest discover -v
-
-# Run specific test
-python -m unittest tests.test_auth.TestUserManager -v
-```
-
-### Test Coverage
-
-- ✅ **Authentication:** User creation, login, password hashing
-- ✅ **Security:** Token encryption, decryption, key management
-- ✅ **Storage:** Database operations, user isolation, comparisons
-- ✅ **Integration:** Complete workflows, role enforcement
-- ✅ **Validation:** Password complexity, unique constraints
-
-**Total: 60+ tests with comprehensive coverage**
+**Coverage includes:** Authentication, token encryption, storage operations, integration workflows, role enforcement, and schema migrations.
 
 ---
 
@@ -312,43 +296,34 @@ python -m unittest tests.test_auth.TestUserManager -v
 
 | File | Purpose | Encrypted |
 |------|---------|-----------|
-| `users.db` | User accounts and hashed passwords | Passwords hashed |
-| `tokens.db` | User Sonarr tokens | ✅ Fully encrypted |
-| `.master.key` | Master encryption key | N/A (keep secure!) |
-| `sonarr_history.db` | Historical analysis data | No |
+| `users.db` | User accounts and hashed passwords | Passwords bcrypt-hashed |
+| `tokens.db` | Per-user, per-instance Sonarr credentials | ✅ Fernet encrypted |
+| `.master.key` | Master encryption key | Keep this safe! |
+| `sonarr_history.db` | Historical analyses and schedules | No |
 
-### Backup Data Volume
+### Backup
 
 ```bash
-# Backup
+# Backup named volume
 docker run --rm \
   -v sonarr-data:/data \
   -v $(pwd):/backup \
-  alpine tar czf /backup/sonarr-data-backup.tar.gz -C /data .
+  alpine tar czf /backup/sonarr-backup.tar.gz -C /data .
 
 # Restore
 docker run --rm \
   -v sonarr-data:/data \
   -v $(pwd):/backup \
-  alpine tar xzf /backup/sonarr-data-backup.tar.gz -C /data
+  alpine tar xzf /backup/sonarr-backup.tar.gz -C /data
 ```
 
-### Using Local Directory (Bind Mount)
-
-Bind mounts allow you to use a specific directory on your host machine:
+### Bind Mount (Host Directory)
 
 ```bash
-# Create local directory
 mkdir -p ./sonarr-data
-
-# Set proper ownership (UID 1000 = appuser in container)
-# Linux/macOS:
+# Linux/macOS: fix ownership for UID 1000 (container user)
 sudo chown -R 1000:1000 ./sonarr-data
 
-# Windows WSL2:
-sudo chown -R 1000:1000 ./sonarr-data
-
-# Run with local mount
 docker run -d \
   --name sonarr-analyzer \
   -p 8501:8501 \
@@ -356,52 +331,32 @@ docker run -d \
   martitoci/sonarr-analyzer:latest
 ```
 
-**Files will be in:** `./sonarr-data/`
-
-**⚠️ Important Notes for Bind Mounts:**
-- The container runs as UID 1000 (appuser) for security
-- The mounted directory must be writable by UID 1000
-- If you see "unable to open database file" errors:
-  ```bash
-  # Fix permissions on your host:
-  sudo chown -R 1000:1000 /path/to/your/data
-  ```
-- The entrypoint script will attempt to fix permissions automatically
-- For maximum compatibility, use named volumes instead of bind mounts
-
 ---
 
 ## 📊 Understanding the Results
 
 ### Metrics Explained
 
-- **Episodes:** Number of downloaded episode files
-- **Total Size (GB):** Combined size of all episodes (2 decimal places)
-- **Avg Size (MB):** Average file size per episode (2 decimal places)
-- **Z-Score:** Statistical deviation from mean (2 decimal places)
-- **Outlier:** Yes if Z-Score > threshold (default: 2.0)
+| Metric | Description |
+|--------|-------------|
+| Episodes | Number of downloaded episode files |
+| Total Size (GB) | Combined size of all episodes |
+| Avg Size (MB) | Average file size per episode |
+| Z-Score | Statistical deviation from the mean across all series |
+| Outlier | Yes if Z-Score exceeds the configured threshold (default 2.0) |
 
 ### Z-Score Interpretation
 
-The **Z-Score** measures how many standard deviations a value is from the mean:
-
 ```
-Z-Score = (Value - Mean) / Std Deviation
+Z-Score = (Value − Mean) / Std Deviation
 ```
 
-| Z-Score | Meaning | Action |
-|---------|---------|--------|
-| 0 to 1 | Normal ✅ | No action needed |
-| 1 to 2 | Slightly high ⚠️ | Monitor |
-| **> 2** | **Outlier 🚨** | **Review and re-encode** |
-| > 3 | Extreme 🔥 | **High priority** |
-
-**Example:**
-- Mean: 675.50 MB per episode
-- Std Dev: 567.25 MB
-- Series with 2000.75 MB: Z-Score = 2.34 → **Outlier!**
-
-This series uses ~3x more space than average.
+| Z-Score | Status | Suggested Action |
+|---------|--------|-----------------|
+| 0 – 1 | Normal ✅ | No action needed |
+| 1 – 2 | Slightly high ⚠️ | Monitor |
+| > 2 | Outlier 🚨 | Review and consider re-encoding |
+| > 3 | Extreme 🔥 | High priority |
 
 ---
 
@@ -409,71 +364,43 @@ This series uses ~3x more space than average.
 
 ### Environment Variables
 
-```bash
-docker run -d \
-  --name sonarr-analyzer \
-  -p 8501:8501 \
-  -e STREAMLIT_SERVER_PORT=8501 \
-  -e STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
-  -v sonarr-data:/app/data \
-  martitoci/sonarr-analyzer:latest
-```
-
-**Available variables:**
-- `STREAMLIT_SERVER_PORT` (default: 8501)
-- `STREAMLIT_SERVER_ADDRESS` (default: 0.0.0.0)
-- `STREAMLIT_SERVER_HEADLESS` (default: true)
-- `STREAMLIT_BROWSER_GATHER_USAGE_STATS` (default: false)
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `STREAMLIT_SERVER_PORT` | `8501` | Web interface port |
+| `STREAMLIT_SERVER_ADDRESS` | `0.0.0.0` | Bind address |
+| `STREAMLIT_SERVER_HEADLESS` | `true` | Headless mode |
+| `STREAMLIT_BROWSER_GATHER_USAGE_STATS` | `false` | Disable telemetry |
 
 ### Custom Port
 
 ```bash
-# Run on port 9000
-docker run -d \
-  --name sonarr-analyzer \
-  -p 9000:8501 \
+docker run -d --name sonarr-analyzer -p 9000:8501 \
   -v sonarr-data:/app/data \
   martitoci/sonarr-analyzer:latest
+# Access at http://localhost:9000
 ```
-
-Access at: http://localhost:9000
 
 ---
 
 ## 🐳 Docker Image Details
 
-### Image Information
-
 - **Base Image:** python:3.11-slim
 - **Architecture:** linux/amd64, linux/arm64
-- **Size:** ~280 MB
-- **User:** Non-root (UID 1000)
-- **Health Check:** Built-in (Python-based, no curl required)
-
-### Ports
-
-- **8501:** Streamlit web interface
-
-### Volumes
-
-- **/app/data:** Persistent storage for:
-  - User database
-  - Encrypted tokens
-  - Master encryption key
-  - Historical analysis data
+- **User:** Non-root (UID 1000, appuser)
+- **Health Check:** Built-in Python-based check (no curl required)
+- **Privilege Drop:** `gosu` (GPG-verified, official Docker pattern)
 
 ### Tags
 
-- `latest` - Latest stable release
-- `v0.3.0` - Specific version
-- `v0.3` - Major version
+| Tag | Description |
+|-----|-------------|
+| `latest` | Latest stable release |
+| `v0.4.0` | This release |
+| `v0.3.0` | Previous release |
 
 ```bash
-# Use specific version
-docker pull martitoci/sonarr-analyzer:v0.3.0
-
-# Use latest
 docker pull martitoci/sonarr-analyzer:latest
+docker pull martitoci/sonarr-analyzer:v0.4.0
 ```
 
 ---
@@ -482,215 +409,61 @@ docker pull martitoci/sonarr-analyzer:latest
 
 ### Cannot Login
 
-**Problem:** "Invalid username or password"
+- Verify credentials (case-sensitive)
+- Check logs: `docker logs sonarr-analyzer`
+- To reset all user accounts (tokens and history preserved):
+  ```bash
+  docker exec sonarr-analyzer rm /app/data/users.db
+  docker restart sonarr-analyzer
+  ```
 
-**Solutions:**
-1. Verify credentials (case-sensitive)
-2. If the password is forgotten and you have no other admin account, recreate the user database:
-   ```bash
-   docker exec sonarr-analyzer rm /app/data/users.db
-   docker restart sonarr-analyzer
-   # The app will prompt you to create a new admin on next visit
-   ```
-   > ⚠️ This deletes all user accounts. Sonarr tokens and history are preserved.
-3. Check logs: `docker logs sonarr-analyzer`
+### Database Permission Error (Bind Mounts)
 
-### Database Permission Error with Bind Mounts
+```bash
+# Fix ownership on the host
+sudo chown -R 1000:1000 /path/to/your/data
+```
 
-**Problem:** "OperationalError: unable to open database file" when using bind mount
-
-**Solutions:**
-1. **Fix ownership on host:**
-   ```bash
-   # Find your bind mount path from docker-compose.yml or docker run command
-   sudo chown -R 1000:1000 /path/to/your/data
-
-   # Example for ./data:
-   sudo chown -R 1000:1000 ./data
-   ```
-
-2. **Verify permissions:**
-   ```bash
-   ls -la /path/to/your/data
-   # Should show: drwxr-xr-x ... 1000 1000 ...
-   ```
-
-3. **Check container logs:**
-   ```bash
-   docker logs sonarr-analyzer
-   # Look for permission warnings from entrypoint
-   ```
-
-4. **Alternative - Use named volume instead:**
-   ```bash
-   # Named volumes handle permissions automatically
-   docker run -d \
-     --name sonarr-analyzer \
-     -p 8501:8501 \
-     -v sonarr-data:/app/data \
-     martitoci/sonarr-analyzer:latest
-   ```
-
-5. **For NFS/CIFS/Network mounts:**
-   - Ensure the network share allows UID 1000 to write
-   - Add `uid=1000,gid=1000` to mount options if possible
-   - Consider using named volumes with Docker volume drivers
+The entrypoint script attempts to fix this automatically when the container runs as root. For persistent issues, switch to a named volume.
 
 ### Cannot Connect to Sonarr
 
-**Problem:** "Connection failed" or timeout
+- Use the full URL including protocol: `http://192.168.1.10:8989`
+- Use the host's LAN IP or container name, not `localhost`
+- Verify the API key in Sonarr → Settings → General → Security
 
-**Solutions:**
-1. **Check Sonarr is running**
-2. **Verify URL format:**
-   - ✅ Good: `http://192.168.1.10:8989`
-   - ❌ Bad: `192.168.1.10:8989` (missing http://)
-   - ❌ Bad: `localhost:8989` (use host IP from container)
-3. **Use host IP or container name** if in same Docker network
-4. **Check firewall rules**
-5. **Test API key** in Sonarr settings
+### Database Locked
 
-### Database Errors
-
-**Problem:** "Database is locked" or corruption
-
-**Solutions:**
-1. **Restart container:**
-   ```bash
-   docker restart sonarr-analyzer
-   ```
-2. **Check permissions:**
-   ```bash
-   docker exec sonarr-analyzer ls -la /app/data/
-   ```
-3. **Restore from backup** if corruption persists
-
-### Build Fails in Codespaces/CI
-
-**Problem:** Docker build fails with "package not found" or network errors
-
-**Solutions:**
-1. **Ensure internet access:**
-   ```bash
-   # Test connectivity
-   wget -q --spider https://github.com
-   echo $?  # Should output 0
-   ```
-
-2. **Check Docker daemon:**
-   ```bash
-   docker version
-   docker info
-   ```
-
-3. **Clear Docker cache:**
-   ```bash
-   docker system prune -a
-   docker build --no-cache -t sonarr-analyzer .
-   ```
-
-4. **If gosu download or verification fails:**
-   - The build downloads gosu from GitHub releases and verifies its GPG signature
-   - Requires internet access during build (for downloading gosu and fetching GPG keys)
-   - If verification fails, check GitHub status: https://www.githubstatus.com/
-   - The build installs `gnupg` temporarily for signature verification, then removes it
-
-5. **For corporate proxies:**
-   ```bash
-   # Set proxy for Docker build
-   docker build \
-     --build-arg HTTP_PROXY=http://proxy:8080 \
-     --build-arg HTTPS_PROXY=http://proxy:8080 \
-     -t sonarr-analyzer .
-   ```
-
-### High Memory Usage
-
-**Problem:** Container using too much RAM
-
-**Solutions:**
-1. **Set memory limits:**
-   ```bash
-   docker run -d \
-     --name sonarr-analyzer \
-     -p 8501:8501 \
-     -v sonarr-data:/app/data \
-     --memory="1g" \
-     --memory-swap="1g" \
-     martitoci/sonarr-analyzer:latest
-   ```
-
-2. **Cleanup old analyses:**
-   - Go to 📈 Historical Data → Manage Data (Admin only)
-   - Use "Cleanup old data" feature
+```bash
+docker restart sonarr-analyzer
+```
 
 ### Master Key Lost
 
-**Problem:** Master encryption key file deleted/corrupted
-
-**Impact:**
-- All encrypted tokens become unrecoverable
-- Users must re-enter Sonarr credentials
-
-**Prevention:**
-- Always backup `/app/data` volume
-- Never delete `.master.key` file
+All encrypted tokens become unrecoverable — users must re-enter their Sonarr credentials. **Always back up `/app/data`.**
 
 ---
 
 ## 📈 Use Cases
 
-### Monthly Storage Audit
+**Monthly Storage Audit:** Run on the 1st of each month, compare with the previous run to identify growth outliers.
 
-```
-1. Run analysis on 1st of each month
-2. Compare with previous month
-3. Identify series consuming most storage
-4. Decision: Re-encode or delete
-```
+**Pre/Post Re-encoding:** Run before and after re-encoding high-Z-score series to measure savings.
 
-### Pre/Post Re-encoding Comparison
+**Multi-Server Monitoring:** Each team member or household user manages their own Sonarr instance credentials and sees only their own history.
 
-```
-1. Before re-encoding: Run analysis
-2. Re-encode series with high Z-scores
-3. After re-encoding: Run analysis again
-4. Compare dates to see savings (in GB with 2 decimals!)
-```
-
-### Library Growth Tracking
-
-```
-1. Weekly/monthly analyses
-2. Monitor storage evolution chart
-3. Plan storage upgrades proactively
-4. Track which series are growing fastest
-```
-
-### Multi-User Environment
-
-```
-1. Admin creates accounts for family members
-2. Each user configures their own Sonarr instance
-3. Read-only users can view but not modify
-4. Each user has their own separate analysis history
-```
+**Proactive Planning:** Use the Storage Forecast tab to know when to add drives before you run out of space.
 
 ---
 
 ## 🛠️ Building from Source
 
-If you want to build the image locally:
-
 ```bash
-# Clone the repository
 git clone https://github.com/chmedinap/sonarr-analyzer.git
 cd sonarr-analyzer
 
-# Build the image
 docker build -t sonarr-analyzer:local .
 
-# Run your build
 docker run -d \
   --name sonarr-analyzer \
   -p 8501:8501 \
@@ -698,83 +471,55 @@ docker run -d \
   sonarr-analyzer:local
 ```
 
-### Building in GitHub Codespaces
-
-The Dockerfile is fully compatible with GitHub Codespaces:
-
-```bash
-# In Codespaces terminal
-docker build -t sonarr-analyzer:local .
-
-# Or use docker-compose
-docker-compose build
-```
-
-**Note:** The build process downloads `gosu` from GitHub releases for privilege management. During build, `gnupg` is temporarily installed to verify the gosu signature, then removed to keep the image slim. This works reliably in Codespaces and all CI/CD environments.
-
 ---
 
 ## 📝 Version History
 
-### v0.3.0 (Current)
-- ➕ Added user authentication with bcrypt
-- ➕ Added role-based access control (admin/read-only)
-- ➕ Added per-user encrypted token storage (Fernet)
-- ➕ Added first-run admin creation flow
-- ➕ Added user management (admin only)
-- ➕ Added 60+ comprehensive unit tests
-- ➕ Added two decimal place formatting for all sizes
-- 🔧 Improved security with master key encryption
-- 🔧 Improved UI with login/logout functionality
-- 🔧 Improved data isolation between users
+### v0.4.0 (Current)
+- ➕ Dashboard with key metrics and last-analysis comparison
+- ➕ Episode breakdown tab in analysis results
+- ➕ Storage forecast (linear regression) in historical view
+- ➕ Codec/quality distribution chart in historical view
+- ➕ Multi-instance Sonarr support (separate history per instance)
+- ➕ Passive scheduler (hourly → weekly, per instance)
+- ➕ Profile page with password change
+- 🔧 Fixed `@st.cache_data` incompatibility with progress UI
+- 🔧 Fixed `requests.Session` resource leak
+- 🔧 Fixed `rowcount` capturing wrong table in delete operations
+- 🔧 Schema migrations for existing databases (no data loss on upgrade)
+
+### v0.3.0
+- ➕ User authentication with bcrypt
+- ➕ Role-based access control (admin / read-only)
+- ➕ Per-user encrypted token storage (Fernet)
+- ➕ First-run admin creation flow
+- ➕ User management (admin only)
+- ➕ 60+ comprehensive unit tests
 
 ### v0.2.0
-- ➕ Added credential encryption (AES-256)
-- ➕ Added SQLite historical database
-- ➕ Added date comparison feature
-- ➕ Added trend visualizations
-- ➕ Added per-series tracking
-- ➕ Added configuration page
-- ➕ Added historical data page
-- 🔧 Improved UI navigation
-- 🐳 Enhanced Docker support
+- ➕ Credential encryption (AES-256)
+- ➕ SQLite historical database
+- ➕ Date comparison feature
+- ➕ Trend visualizations
 
 ### v0.1.0
-- Initial release
-- Current analysis
-- Z-score detection
-- Outlier identification
-- Interactive visualizations
-- CSV export
+- Initial release: current analysis, Z-score detection, outlier identification
 
 ---
 
 ## 🤝 Contributing
 
-Contributions are welcome! Please:
 1. Fork the repository
-2. Create feature branch
+2. Create a feature branch
 3. Add tests for new features
-4. Test thoroughly (run pytest)
-5. Submit pull request
+4. Run `pytest -v` and verify all pass
+5. Submit a pull request
 
 ---
 
 ## 📄 License
 
-MIT License - See LICENSE file for details
-
----
-
-## 🙏 Acknowledgments
-
-- **Streamlit** - Web framework
-- **Plotly** - Interactive charts
-- **Cryptography** - Secure encryption (Fernet)
-- **Bcrypt** - Password hashing
-- **Pandas** - Data analysis
-- **Pytest** - Testing framework
-- **Sonarr Team** - Amazing media management
+MIT License — see LICENSE file for details.
 
 ---
 
@@ -783,7 +528,6 @@ MIT License - See LICENSE file for details
 - 🐳 **Docker Hub:** https://hub.docker.com/r/martitoci/sonarr-analyzer
 - 📧 **Issues:** https://github.com/chmedinap/sonarr-analyzer/issues
 - 💬 **Discussions:** https://github.com/chmedinap/sonarr-analyzer/discussions
-- 📖 **Documentation:** This README + `/tests/README.md`
 
 ---
 
@@ -794,32 +538,29 @@ MIT License - See LICENSE file for details
 docker pull martitoci/sonarr-analyzer:latest
 
 # Run with persistent data
-docker run -d --name sonarr-analyzer -p 8501:8501 -v sonarr-data:/app/data martitoci/sonarr-analyzer:latest
+docker run -d --name sonarr-analyzer -p 8501:8501 \
+  -v sonarr-data:/app/data --restart unless-stopped \
+  martitoci/sonarr-analyzer:latest
 
 # View logs
 docker logs -f sonarr-analyzer
 
-# Stop container
+# Stop / remove
 docker stop sonarr-analyzer
-
-# Remove container
 docker rm sonarr-analyzer
 
-# Backup data
-docker run --rm -v sonarr-data:/data -v $(pwd):/backup alpine tar czf /backup/backup.tar.gz -C /data .
-
-# Run tests (if building from source)
-pytest -v tests/
+# Backup data volume
+docker run --rm -v sonarr-data:/data -v $(pwd):/backup \
+  alpine tar czf /backup/sonarr-backup.tar.gz -C /data .
 
 # Update to latest
 docker pull martitoci/sonarr-analyzer:latest
-docker stop sonarr-analyzer
-docker rm sonarr-analyzer
-docker run -d --name sonarr-analyzer -p 8501:8501 -v sonarr-data:/app/data martitoci/sonarr-analyzer:latest
+docker stop sonarr-analyzer && docker rm sonarr-analyzer
+docker run -d --name sonarr-analyzer -p 8501:8501 \
+  -v sonarr-data:/app/data --restart unless-stopped \
+  martitoci/sonarr-analyzer:latest
 ```
 
 ---
 
 **Made with ❤️ for the Sonarr community**
-
-*Secure, analyze, and optimize your Sonarr library with confidence!*
