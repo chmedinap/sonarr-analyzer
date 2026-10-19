@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.6.0 (Unreleased)
+
+### Added
+- ➕ Redesigned UI (design reference in `docs/design`): grouped sidebar navigation with the instance selector and a "last analysis" summary; dashboard with a 7-metric strip (incl. disk runway and recoverable space), top candidates / outliers / changes, mini forecast and schedules; analysis run panel with live progress and a single result line, savings-first tabs; forecast-first history with R² and runway range; Instances, Scheduler and Users as tables/cards with dialogs
+- ➕ Light and dark theme in `.streamlit/config.toml`
+- ➕ Runway "with re-encoding": the disk-full date if the candidates were re-encoded
+- ➕ Analyses record their source (scheduled / manual and user), duration, recoverable space and candidate count; per-series savings are kept in history, so the dashboard needs no live analysis
+- ➕ Instances remember the result of their last connection test
+- ➕ The Analysis page shows the latest saved analysis when there is no fresh run
+
+### Changed
+- 🔄 No emoji in the interface or in Sonarr error messages
+- 🔄 Schedules are edited in place (frequency and mode), and created from an "Add schedule" panel
+
+
 ## v0.5.0 (Unreleased)
 
 > ⚠️ **Before upgrading, back up `/app/data`.** Databases are migrated automatically on first start. Former read-only users are **disabled** during the upgrade; re-enable them from 👥 User Management if they should keep access.

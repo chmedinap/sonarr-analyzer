@@ -5,6 +5,7 @@ background scheduler and tests alike.
 """
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
@@ -40,6 +41,8 @@ MIN_PEERS = 3
 # Re-encode estimates: conservative reference size and maximum assumed reduction
 REENCODE_TARGET_QUANTILE = 0.75
 MAX_REENCODE_REDUCTION = 0.5
+# A series counts as a re-encode candidate when it would free at least this much
+MIN_CANDIDATE_SAVING_GB = 1.0
 
 # progress_cb(done, total, series_title)
 ProgressCallback = Callable[[int, int, str], None]
@@ -54,6 +57,10 @@ class AnalysisResult:
     failed_series: List[str] = field(default_factory=list)
     mode: str = MODE_FULL
     disk: Optional[DiskUsage] = None
+    # Re-encode candidates (estimate_savings >= MIN_CANDIDATE_SAVING_GB)
+    recoverable_gb: float = 0.0
+    candidate_count: int = 0
+    duration_s: Optional[float] = None
 
 
 EPISODE_FILE_COLUMNS = [
@@ -363,6 +370,7 @@ def run_analysis(
 
     Raises SonarrError when Sonarr cannot be reached or the library has nothing to analyse.
     """
+    started = time.perf_counter()
     series_data = client.get_series()
     if not series_data:
         raise SonarrError("No series found in Sonarr")
@@ -389,6 +397,12 @@ def run_analysis(
         metric = METRIC_PER_EPISODE
     analysis_df, stats = detect_outliers(analysis_df, z_threshold, absolute_threshold, metric)
 
+    # Per-series estimates travel with the result (and into history)
+    analysis_df = analysis_df.join(estimate_savings(analysis_df))
+    savings = analysis_df["potential_savings_gb"]
+    candidates = savings[savings >= MIN_CANDIDATE_SAVING_GB]
+    disk = fetch_disk_usage(client)
+
     return AnalysisResult(
         analysis_df=analysis_df,
         episodefile_df=episodefile_df,
@@ -396,5 +410,8 @@ def run_analysis(
         total_series=len(series_data),
         failed_series=sorted(failed),
         mode=mode,
-        disk=fetch_disk_usage(client),
+        disk=disk,
+        recoverable_gb=float(candidates.sum()),
+        candidate_count=int(len(candidates)),
+        duration_s=time.perf_counter() - started,
     )

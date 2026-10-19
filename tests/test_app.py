@@ -1,6 +1,9 @@
 """
-UI smoke tests with Streamlit's AppTest: first run, login, every page, logout and
-session invalidation.
+UI tests with Streamlit's AppTest: first run, login, navigation, every page with and
+without data, analyses against a mocked Sonarr, logout and session invalidation.
+
+AppTest re-runs the whole script on a click inside an st.dialog (a browser re-runs only
+the dialog), so dialogs are tested for opening; their actions are tested directly.
 """
 
 import json
@@ -13,26 +16,29 @@ import pytest
 import responses
 import streamlit as st
 from streamlit.testing.v1 import AppTest
+from streamlit.util import calc_hash
 
 from sonarr_analyzer.ui import resources
+from sonarr_analyzer.ui.pages.users import delete_user_and_data
 
 APP = str(Path(__file__).parent.parent / "app.py")
-PAGES = [
-    "🏠 Dashboard",
-    "🔍 Analysis",
-    "📈 Historical Data",
-    "🔑 Configuration",
-    "👤 My Profile",
-    "👥 User Management",
-    "⏰ Scheduler",
-]
+PAGES = ["dashboard", "analysis", "history", "scheduler", "instances", "users", "profile"]
+TITLES = {
+    "dashboard": "Dashboard",
+    "analysis": "Analysis",
+    "history": "History",
+    "scheduler": "Scheduler",
+    "instances": "Instances",
+    "users": "Users",
+    "profile": "My profile",
+}
+BASE = "http://sonarr:8989"
 
 
 @pytest.fixture(autouse=True)
 def isolated_data(tmp_path, monkeypatch):
     monkeypatch.setenv("SONARR_ANALYZER_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SONARR_ANALYZER_SCHEDULER", "0")
-    monkeypatch.setattr("time.sleep", lambda s: None)
     st.cache_resource.clear()
     yield
     st.cache_resource.clear()
@@ -51,27 +57,108 @@ def _login(at, username="alice", password="password123"):
     return at
 
 
+def _go(at, page):
+    """
+    Open a page. The app switches page via st.switch_page, but AppTest keeps its own
+    current page (a browser keeps it in the URL), so point AppTest at it as well.
+    """
+    at.session_state["nav_target"] = page
+    at._page_hash = calc_hash(page)
+    at.run()
+    return at
+
+
 def _assert_ok(at):
     assert not at.exception, [e.value for e in at.exception]
+
+
+def _title(at):
+    return at.title[0].value if len(at.title) else None
+
+
+def _uid(at):
+    return at.session_state.user["id"]
+
+
+def _sample_df(**extra):
+    df = pd.DataFrame(
+        {
+            "series_id": [1, 2, 3],
+            "title": ["A", "B", "C"],
+            "episode_count": [10, 5, 8],
+            "total_size_gb": [50.0, 20.0, 30.0],
+            "avg_size_mb": [5120.0, 4096.0, 3840.0],
+            "z_score": [2.5, -0.5, -1.0],
+            "is_outlier": [True, False, False],
+            "primary_quality": ["Bluray-1080p", "WEBDL-1080p", "HDTV-720p"],
+            "primary_codec": ["H.264", "HEVC", "H.264"],
+            "mb_per_min": [80.0, 20.0, 15.0],
+            "total_minutes": [600.0, 250.0, 400.0],
+            "potential_savings_gb": [25.0, 0.0, 2.0],
+            "target_mb_per_min": [40.0, None, 7.5],
+        }
+    )
+    return df.assign(**extra)
+
+
+STATS = {
+    "metric": "mb_per_min",
+    "mean": 38.0,
+    "std": 30.0,
+    "outlier_count": 1,
+    "outlier_percentage": 33.3,
+}
+
+
+def _seed_history(user_id, instance="default"):
+    """Three full analyses a fortnight apart, growing, with disk data."""
+    db = resources.get_history_db()
+    for i, day in enumerate(("2026-09-01", "2026-09-15", "2026-10-01")):
+        df = _sample_df(total_size_gb=_sample_df()["total_size_gb"] + i * 10)
+        db.save_analysis(
+            user_id,
+            df,
+            STATS,
+            f"{day} 03:00:00",
+            instance_name=instance,
+            disk_total_gb=13000,
+            disk_free_gb=2100 - i * 30,
+            recoverable_gb=27.0,
+            candidate_count=2,
+            source="scheduled" if i else "manual",
+            triggered_by="alice",
+        )
+    return db
+
+
+# ---------------------------------------------------------------------------
+# Authentication and navigation
+# ---------------------------------------------------------------------------
 
 
 def test_first_run_creates_account_then_login():
     at = _app()
     _assert_ok(at)
-    assert "Welcome" in at.title[0].value
+    assert any("first account" in c.value for c in at.caption)
 
     at.text_input[0].input("alice")
     at.text_input[1].input("password123")
     at.text_input[2].input("password123")
     at.button[0].click().run()
     _assert_ok(at)
-    assert "Login" in at.title[0].value
+    assert resources.get_user_manager().get_user_by_username("alice") is not None
 
-    # AppTest (1.29) loses widget state after st.rerun(); log in from a fresh session
     at = _login(_app())
     _assert_ok(at)
     assert at.session_state.logged_in
-    assert at.title[0].value == "🏠 Dashboard"
+    assert _title(at) == "Dashboard"
+
+
+def test_wrong_password_shows_error():
+    resources.get_user_manager().create_user("alice", "password123")
+    at = _login(_app(), password="wrong-password")
+    _assert_ok(at)
+    assert any("Invalid username or password" in e.value for e in at.error)
 
 
 @pytest.fixture
@@ -83,242 +170,308 @@ def logged_in():
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_every_page_renders(logged_in, page):
-    logged_in.sidebar.radio[0].set_value(page).run()
+def test_every_page_renders_empty(logged_in, page):
+    _go(logged_in, page)
     _assert_ok(logged_in)
+    assert _title(logged_in) == TITLES[page]
 
 
-def test_history_pages_render_with_data(logged_in):
-    user_id = logged_in.session_state.user["id"]
-    df = pd.DataFrame(
-        {
-            "series_id": [1, 2],
-            "title": ["A", "B"],
-            "episode_count": [10, 5],
-            "total_size_gb": [5.0, 2.0],
-            "avg_size_mb": [512.0, 400.0],
-            "z_score": [0.7, -0.7],
-            "is_outlier": [False, False],
-            "primary_quality": ["HD", "SD"],
-        }
-    )
-    stats = {"mean": 456.0, "std": 79.0, "outlier_count": 0, "outlier_percentage": 0.0}
-    db = resources.get_history_db()
-    for day in ("01", "02", "03"):
-        db.save_analysis(user_id, df, stats, f"2024-01-{day} 10:00:00")
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_with_data(logged_in, page):
+    user_id = _uid(logged_in)
+    resources.get_token_manager().save_token(user_id, BASE, "abcd1234", "default")
+    _seed_history(user_id)
+    resources.get_history_db().save_schedule(user_id, "default", 24)
+    logged_in.session_state["current_instance"] = "default"
+    logged_in.session_state["current_sonarr_url"] = BASE
+    logged_in.session_state["current_api_key"] = "abcd1234"
+    _go(logged_in, page)
+    _assert_ok(logged_in)
+    assert _title(logged_in) == TITLES[page]
 
-    for page in ("🏠 Dashboard", "📈 Historical Data"):
-        logged_in.sidebar.radio[0].set_value(page).run()
-        _assert_ok(logged_in)
+
+def test_dashboard_metrics_from_history(logged_in):
+    _seed_history(_uid(logged_in))
+    _go(logged_in, "dashboard")
+    metrics = {m.label: m.value for m in logged_in.metric}
+    assert metrics["Series"] == "3"
+    assert metrics["Recoverable"] == "27 GB"
+    assert metrics["Free disk"] == "1.99 TB"  # 2040 GB
+    assert metrics["Runway"].startswith("~")
+
+
+def test_links_switch_page_and_tab(logged_in):
+    _seed_history(_uid(logged_in))
+    _go(logged_in, "dashboard")
+    logged_in.button(key="dash_cands").click().run()
+    _assert_ok(logged_in)
+    assert _title(logged_in) == "Analysis"
+    assert logged_in.session_state["analysis_tab"] == "Savings & outliers"
 
 
 def test_logout_clears_previous_users_results(logged_in):
-    logged_in.session_state["analysis_df"] = pd.DataFrame({"total_size_gb": [1.0]})
-    logged_in.sidebar.button[0].click().run()
+    logged_in.session_state["analysis_result"] = object()
+    logged_in.button(key="logout").click().run()
     _assert_ok(logged_in)
-    assert "analysis_df" not in logged_in.session_state
-    assert "Login" in logged_in.title[0].value
+    assert "analysis_result" not in logged_in.session_state
+    assert any("Sign in" in b.label for b in logged_in.button)
 
 
 def test_deleted_user_session_is_invalidated(logged_in):
     um = resources.get_user_manager()
     um.create_user("bob", "password123")
-    alice = um.get_user_by_username("alice")
-    assert um.delete_user(alice["id"])[0]
+    assert um.delete_user(um.get_user_by_username("alice")["id"])[0]
 
     logged_in.run()
     _assert_ok(logged_in)
-    assert "Login" in logged_in.title[0].value
     assert "logged_in" not in logged_in.session_state
 
 
-@responses.activate
-def test_run_analysis_from_ui(logged_in):
-    base = "http://sonarr:8989"
-    series = [{"id": i, "title": f"Show {i}", "year": 2020, "status": "ended"} for i in (1, 2, 3)]
-    responses.get(f"{base}/api/v3/series", json=series)
+def test_sidebar_instance_switch_clears_results(logged_in):
+    user_id = _uid(logged_in)
+    tm = resources.get_token_manager()
+    tm.save_token(user_id, "http://a:8989", "k", "a")
+    tm.save_token(user_id, "http://b:8989", "k", "b")
+    logged_in.session_state["current_instance"] = "a"
+    logged_in.session_state["current_sonarr_url"] = "http://a:8989"
+    logged_in.run()
+    logged_in.session_state["analysis_result"] = object()
+
+    logged_in.selectbox(key="sidebar_instance").set_value("b").run()
+    _assert_ok(logged_in)
+    assert logged_in.session_state["current_instance"] == "b"
+    assert "analysis_result" not in logged_in.session_state
+
+
+# ---------------------------------------------------------------------------
+# Analysis against a mocked Sonarr
+# ---------------------------------------------------------------------------
+
+
+def _mock_sonarr():
+    series = [
+        {
+            "id": i,
+            "title": f"Show {i}",
+            "year": 2020,
+            "status": "ended",
+            "statistics": {"episodeFileCount": 4, "sizeOnDisk": i * 4 * 1024**3},
+        }
+        for i in (1, 2, 3)
+    ]
+    responses.get(f"{BASE}/api/v3/series", json=series)
 
     def episode_files(request):
         sid = int(parse_qs(urlparse(request.url).query)["seriesId"][0])
         size = (5000 if sid == 3 else 500) * 1024**2
         files = [
-            {"id": sid * 10 + n, "seriesId": sid, "size": size, "relativePath": f"e{n}.mkv"}
+            {
+                "id": sid * 10 + n,
+                "seriesId": sid,
+                "size": size,
+                "relativePath": f"e{n}.mkv",
+                "quality": {"quality": {"name": "WEBDL-1080p", "resolution": 1080}},
+                "mediaInfo": {"videoCodec": "x264" if sid == 3 else "x265", "runTime": "22:00"},
+            }
             for n in range(4)
         ]
         return 200, {}, json.dumps(files)
 
     responses.add_callback(
-        responses.GET, re.compile(rf"{base}/api/v3/episodefile.*"), callback=episode_files
+        responses.GET, re.compile(rf"{BASE}/api/v3/episodefile.*"), callback=episode_files
     )
-
     responses.get(
-        f"{base}/api/v3/diskspace",
+        f"{BASE}/api/v3/diskspace",
         json=[
             {"path": "/", "freeSpace": 1 * 1024**4, "totalSpace": 2 * 1024**4},
             {"path": "/tv", "freeSpace": 3 * 1024**4, "totalSpace": 8 * 1024**4},
         ],
     )
-    responses.get(f"{base}/api/v3/rootfolder", json=[{"path": "/tv/Series"}])
+    responses.get(f"{BASE}/api/v3/rootfolder", json=[{"path": "/tv/Series"}])
 
-    user_id = logged_in.session_state.user["id"]
-    resources.get_token_manager().save_token(user_id, base, "key", "default")
-    logged_in.session_state["current_instance"] = "default"
-    logged_in.session_state["current_sonarr_url"] = base
-    logged_in.session_state["current_api_key"] = "key"
-    logged_in.sidebar.radio[0].set_value("🔍 Analysis").run()
 
-    run = [b for b in logged_in.button if b.label == "🚀 Run Analysis"][0]
-    run.click().run()
+def _activate(at):
+    user_id = _uid(at)
+    resources.get_token_manager().save_token(user_id, BASE, "key", "default")
+    at.session_state["current_instance"] = "default"
+    at.session_state["current_sonarr_url"] = BASE
+    at.session_state["current_api_key"] = "key"
+    return user_id
+
+
+def _run_button(at):
+    return [b for b in at.button if b.label == "Run analysis"][0]
+
+
+@responses.activate
+def test_full_analysis_from_ui(logged_in):
+    _mock_sonarr()
+    user_id = _activate(logged_in)
+    _go(logged_in, "analysis")
+    _run_button(logged_in).click().run()
     _assert_ok(logged_in)
     assert not logged_in.error, [e.value for e in logged_in.error]
+    assert any(s.value.startswith("Complete · 3 series, 12 files") for s in logged_in.success)
 
-    df = logged_in.session_state["analysis_df"]
-    assert sorted(df["series_id"]) == [1, 2, 3]
+    result = logged_in.session_state["analysis_result"]
+    assert sorted(result.analysis_df["series_id"]) == [1, 2, 3]
     db = resources.get_history_db()
-    dates = db.get_analysis_dates(user_id, "default")
-    assert len(dates) == 1
+    date = db.get_analysis_dates(user_id, "default")[0]
+    summary = db.get_summary(user_id, date, "default")
     # Only the disk holding the root folder counts, not "/"
-    summary = db.get_summary(user_id, dates[0], "default")
     assert summary["disk_total_gb"] == 8 * 1024
-    assert summary["disk_free_gb"] == 3 * 1024
-
-    logged_in.sidebar.radio[0].set_value("🏠 Dashboard").run()
-    _assert_ok(logged_in)
-    assert any("TB free" in m.value for m in logged_in.markdown)
-
-
-def test_switching_instance_clears_results(logged_in):
-    user_id = logged_in.session_state.user["id"]
-    tm = resources.get_token_manager()
-    tm.save_token(user_id, "http://a:8989", "k", "a")
-    tm.save_token(user_id, "http://b:8989", "k", "b")
-
-    logged_in.sidebar.radio[0].set_value("🔑 Configuration").run()
-    logged_in.session_state["analysis_df"] = pd.DataFrame({"total_size_gb": [1.0]})
-    logged_in.session_state["current_instance"] = "a"
-    logged_in.session_state["current_sonarr_url"] = "http://a:8989"
-    logged_in.run()
-
-    activate = [b for b in logged_in.button if b.label == "🔓 Activate"]
-    assert len(activate) == 1
-    activate[0].click().run()
-    _assert_ok(logged_in)
-    assert logged_in.session_state["current_instance"] == "b"
-    assert "analysis_df" not in logged_in.session_state
-
-
-def test_delete_user_from_ui_removes_their_data(logged_in):
-    um = resources.get_user_manager()
-    um.create_user("bob", "password123")
-    bob = um.get_user_by_username("bob")
-    resources.get_token_manager().save_token(bob["id"], "http://bob:8989", "k", "home")
-    resources.get_history_db().save_schedule(bob["id"], "home", 24)
-
-    logged_in.sidebar.radio[0].set_value("👥 User Management").run()
-    logged_in.button(key=f"del_user_{bob['id']}").click().run()
-    _assert_ok(logged_in)
-    assert um.get_user(bob["id"]) is not None  # first click only asks for confirmation
-
-    logged_in.button(key=f"del_user_{bob['id']}").click().run()
-    _assert_ok(logged_in)
-    assert um.get_user(bob["id"]) is None
-    assert resources.get_token_manager().list_instances(bob["id"]) == []
-    assert resources.get_history_db().list_schedules(bob["id"]) == []
-
-
-def test_reset_password_from_ui(logged_in):
-    um = resources.get_user_manager()
-    um.create_user("bob", "password123")
-    bob = um.get_user_by_username("bob")
-
-    logged_in.sidebar.radio[0].set_value("👥 User Management").run()
-    logged_in.text_input(key=f"reset_pw_{bob['id']}").input("brandnew123")
-    logged_in.button(key=f"reset_user_{bob['id']}").click().run()
-    _assert_ok(logged_in)
-    assert um.authenticate("bob", "brandnew123")[0]
-
-
-def test_scheduler_page_shows_errors_and_pauses(logged_in):
-    user_id = logged_in.session_state.user["id"]
-    resources.get_token_manager().save_token(user_id, "http://sonarr:8989", "k", "home")
-    db = resources.get_history_db()
-    db.save_schedule(user_id, "home", 24)
-    db.record_schedule_result(user_id, "home", ok=False, error="🔌 Connection failed")
-
-    logged_in.sidebar.radio[0].set_value("⏰ Scheduler").run()
-    _assert_ok(logged_in)
-    assert any("Connection failed" in e.value for e in logged_in.error)
-
-    logged_in.button(key="toggle_sched_home").click().run()
-    _assert_ok(logged_in)
-    assert not db.get_schedule(user_id, "home")["enabled"]
-
-    logged_in.button(key="toggle_sched_home").click().run()
-    _assert_ok(logged_in)
-    assert db.get_schedule(user_id, "home")["enabled"]
-
-
-def test_create_schedule_from_ui(logged_in):
-    user_id = logged_in.session_state.user["id"]
-    resources.get_token_manager().save_token(user_id, "http://sonarr:8989", "k", "home")
-
-    logged_in.sidebar.radio[0].set_value("⏰ Scheduler").run()
-    logged_in.selectbox(key="sched_freq").set_value(1)
-    logged_in.button(key="save_schedule").click().run()
-    _assert_ok(logged_in)
-    assert resources.get_history_db().get_schedule(user_id, "home")["frequency_hours"] == 1
+    assert summary["source"] == "manual"
+    assert summary["triggered_by"] == "alice"
+    assert summary["duration_s"] is not None
 
 
 @responses.activate
 def test_fast_analysis_from_ui(logged_in):
-    base = "http://sonarr:8989"
-    series = [
-        {
-            "id": i,
-            "title": f"Show {i}",
-            "statistics": {"episodeFileCount": 3, "sizeOnDisk": i * 1024**3},
-        }
-        for i in (1, 2, 3)
-    ]
-    responses.get(f"{base}/api/v3/series", json=series)
-    responses.get(f"{base}/api/v3/diskspace", json=[])
-    responses.get(f"{base}/api/v3/rootfolder", json=[])
-    logged_in.session_state["current_instance"] = "default"
-    logged_in.session_state["current_sonarr_url"] = base
-    logged_in.session_state["current_api_key"] = "key"
-    logged_in.sidebar.radio[0].set_value("🔍 Analysis").run()
-
-    logged_in.radio(key="analysis_mode").set_value("fast").run()
-    [b for b in logged_in.button if b.label == "🚀 Run Analysis"][0].click().run()
+    _mock_sonarr()
+    user_id = _activate(logged_in)
+    _go(logged_in, "analysis")
+    logged_in.segmented_control(key="analysis_mode").set_value("Fast").run()
+    _run_button(logged_in).click().run()
     _assert_ok(logged_in)
-    assert any("fast mode" in m.value for m in logged_in.success)
-    # Only the series list was requested (plus the optional disk endpoints)
+    assert any("fast mode" in s.value for s in logged_in.success)
     assert not any("episodefile" in c.request.url for c in responses.calls)
-    user_id = logged_in.session_state.user["id"]
     db = resources.get_history_db()
     date = db.get_analysis_dates(user_id, "default")[0]
     assert db.get_summary(user_id, date, "default")["mode"] == "fast"
 
 
-def test_codec_tab_groups_by_quality_or_codec(logged_in):
-    user_id = logged_in.session_state.user["id"]
-    df = pd.DataFrame(
-        {
-            "series_id": [1, 2],
-            "title": ["A", "B"],
-            "episode_count": [10, 5],
-            "total_size_gb": [5.0, 2.0],
-            "avg_size_mb": [512.0, 400.0],
-            "z_score": [0.7, -0.7],
-            "is_outlier": [False, False],
-            "primary_quality": ["HDTV-1080p", "WEBDL-1080p"],
-            "primary_codec": ["HEVC", "H.264"],
-        }
-    )
-    stats = {"mean": 456.0, "std": 79.0, "outlier_count": 0, "outlier_percentage": 0.0}
-    resources.get_history_db().save_analysis(user_id, df, stats, "2024-01-01 10:00:00")
+@responses.activate
+def test_unreachable_sonarr_shows_error(logged_in):
+    responses.get(f"{BASE}/api/v3/series", status=401)
+    _activate(logged_in)
+    _go(logged_in, "analysis")
+    _run_button(logged_in).click().run()
+    _assert_ok(logged_in)
+    assert any("Authentication failed" in e.value for e in logged_in.error)
 
-    logged_in.sidebar.radio[0].set_value("📈 Historical Data").run()
+
+def test_analysis_page_shows_saved_analysis(logged_in):
+    _seed_history(_uid(logged_in))
+    _activate(logged_in)
+    _go(logged_in, "analysis")
     _assert_ok(logged_in)
-    logged_in.radio(key="codec_group").set_value("quality").run()
+    assert any("saved analysis" in c.value for c in logged_in.caption)
+    assert any("Recoverable by re-encoding" == m.label for m in logged_in.metric)
+
+
+# ---------------------------------------------------------------------------
+# History, scheduler, instances, users
+# ---------------------------------------------------------------------------
+
+
+def test_history_tabs_and_grouping(logged_in):
+    _seed_history(_uid(logged_in))
+    _go(logged_in, "history")
     _assert_ok(logged_in)
+    metrics = {m.label: m.value for m in logged_in.metric}
+    assert metrics["Disk full"].startswith("≈")
+    logged_in.segmented_control(key="codec_group").set_value("Quality").run()
+    _assert_ok(logged_in)
+    logged_in.number_input(key="custom_capacity_tb").set_value(0.1).run()
+    _assert_ok(logged_in)
+    assert {m.label: m.value for m in logged_in.metric}["Disk full"] == "Now"
+
+
+def test_scheduler_page_shows_errors_and_pauses(logged_in):
+    user_id = _uid(logged_in)
+    resources.get_token_manager().save_token(user_id, BASE, "k", "home")
+    db = resources.get_history_db()
+    db.save_schedule(user_id, "home", 24)
+    db.record_schedule_result(user_id, "home", ok=False, error="Connection failed")
+
+    _go(logged_in, "scheduler")
+    _assert_ok(logged_in)
+    assert any("Connection failed" in e.value for e in logged_in.error)
+
+    logged_in.button(key="toggle_home").click().run()
+    _assert_ok(logged_in)
+    assert not db.get_schedule(user_id, "home")["enabled"]
+    logged_in.button(key="toggle_home").click().run()
+    assert db.get_schedule(user_id, "home")["enabled"]
+
+    logged_in.segmented_control(key="freq_home").set_value(6).run()
+    _assert_ok(logged_in)
+    assert db.get_schedule(user_id, "home")["frequency_hours"] == 6
+
+
+def test_create_schedule_from_ui(logged_in):
+    user_id = _uid(logged_in)
+    resources.get_token_manager().save_token(user_id, BASE, "k", "home")
+    _go(logged_in, "scheduler")
+    logged_in.segmented_control(key="new_sched_freq").set_value(1)
+    logged_in.segmented_control(key="new_sched_mode").set_value("Fast")
+    logged_in.button(key="save_schedule").click().run()
+    _assert_ok(logged_in)
+    schedule = resources.get_history_db().get_schedule(user_id, "home")
+    assert (schedule["frequency_hours"], schedule["mode"]) == (1, "fast")
+
+
+@responses.activate
+def test_instance_test_records_status(logged_in):
+    responses.get(f"{BASE}/api/v3/system/status", json={"appName": "Sonarr", "version": "4.0"})
+    user_id = _uid(logged_in)
+    resources.get_token_manager().save_token(user_id, BASE, "k", "home")
+    _go(logged_in, "instances")
+    logged_in.button(key="test_home").click().run()
+    _assert_ok(logged_in)
+    inst = resources.get_token_manager().list_instances(user_id)[0]
+    assert inst["last_status"] == "connected"
+
+
+def test_add_instance_from_form(logged_in):
+    _go(logged_in, "instances")
+    logged_in.text_input[0].input("anime")
+    logged_in.text_input[1].input("sonarr-anime:8989")
+    logged_in.text_input[2].input("secret")
+    [b for b in logged_in.button if b.label == "Save instance"][0].click().run()
+    _assert_ok(logged_in)
+    instances = resources.get_token_manager().list_instances(_uid(logged_in))
+    assert [(i["instance_name"], i["sonarr_url"]) for i in instances] == [
+        ("anime", "http://sonarr-anime:8989")
+    ]
+    assert logged_in.session_state["current_instance"] == "anime"
+
+
+def test_user_dialogs_open(logged_in):
+    um = resources.get_user_manager()
+    um.create_user("bob", "password123")
+    bob = um.get_user_by_username("bob")
+    _go(logged_in, "users")
+    logged_in.button(key=f"reset_user_{bob['id']}").click().run()
+    _assert_ok(logged_in)
+    assert any(b.label == "Reset password" for b in logged_in.button)
+    logged_in.button(key=f"del_user_{bob['id']}").click().run()
+    _assert_ok(logged_in)
+    assert any(b.key == f"confirm_del_{bob['id']}" for b in logged_in.button)
+
+
+def test_disable_user_from_ui(logged_in):
+    um = resources.get_user_manager()
+    um.create_user("bob", "password123")
+    bob = um.get_user_by_username("bob")
+    _go(logged_in, "users")
+    logged_in.button(key=f"toggle_user_{bob['id']}").click().run()
+    _assert_ok(logged_in)
+    assert not um.get_user(bob["id"])["is_active"]
+
+
+def test_delete_user_and_data_removes_their_data():
+    um = resources.get_user_manager()
+    um.create_user("alice", "password123")
+    um.create_user("bob", "password123")
+    bob = um.get_user_by_username("bob")
+    resources.get_token_manager().save_token(bob["id"], "http://bob:8989", "k", "home")
+    db = _seed_history(bob["id"], "home")
+    db.save_schedule(bob["id"], "home", 24)
+
+    ok, _ = delete_user_and_data(bob["id"], include_history=False)
+    assert ok
+    assert um.get_user(bob["id"]) is None
+    assert resources.get_token_manager().list_instances(bob["id"]) == []
+    assert db.list_schedules(bob["id"]) == []
+    assert db.get_analysis_dates(bob["id"], "home")  # history kept on request

@@ -1,53 +1,62 @@
-import time
-
 import streamlit as st
 
 from sonarr_analyzer import __version__
+from sonarr_analyzer.auth import LOCKOUT_MINUTES, MAX_FAILED_ATTEMPTS
 from sonarr_analyzer.ui.resources import get_user_manager
 from sonarr_analyzer.ui.session import login
 
 
+def _brand(subtitle: str) -> None:
+    st.title("Sonarr Analyzer", icon=":material/monitoring:", text_alignment="center", anchor=False)
+    st.caption(subtitle, text_alignment="center")
+
+
+def _centered():
+    return st.columns([1, 1.2, 1])[1]
+
+
 def render_first_run() -> None:
-    st.title(f"🚀 Welcome to Sonarr Analyzer v{__version__}")
-    st.markdown(
-        "### First Time Setup\nNo user account exists yet. Please create the first account."
-    )
-    st.markdown("---")
-    st.markdown("### Create Account")
-    col1, col2 = st.columns(2)
-    with col1:
-        username = st.text_input("Username", placeholder="admin")
-    with col2:
-        password = st.text_input("Password", type="password")
-    password_confirm = st.text_input("Confirm Password", type="password")
-    if st.button("Create Account", type="primary"):
-        if not username or not password:
-            st.error("Please fill in all fields")
-        elif password != password_confirm:
-            st.error("Passwords do not match")
-        else:
-            ok, msg = get_user_manager().create_user(username, password)
-            if ok:
-                st.success("✅ Account created! Please login.")
-                time.sleep(2)
-                st.rerun()
+    with _centered():
+        st.space("large")
+        _brand("Create the first account")
+        with st.form("first_run", border=True):
+            username = st.text_input("Username", placeholder="admin")
+            password = st.text_input("Password", type="password", help="At least 8 characters")
+            confirm = st.text_input("Confirm password", type="password")
+            submitted = st.form_submit_button("Create account", type="primary", width="stretch")
+        if submitted:
+            if not username or not password:
+                st.error("Please fill in all fields")
+            elif password != confirm:
+                st.error("Passwords do not match")
             else:
-                st.error(f"Failed: {msg}")
+                ok, msg = get_user_manager().create_user(username, password)
+                if ok:
+                    st.rerun()
+                st.error(msg)
+        st.caption(f"`v{__version__}`", text_alignment="center")
 
 
 def render_login() -> None:
-    st.title("🔐 Login to Sonarr Analyzer")
-    username = st.text_input("Username")
-    password = st.text_input("Password", type="password")
-    if st.button("Login", type="primary"):
-        if not username or not password:
-            st.error("Please enter both username and password")
-            return
-        ok, user, msg = get_user_manager().authenticate(username, password)
-        if not ok:
-            st.error(f"Login failed: {msg}")
-            return
-        login(user)
-        st.success(f"✅ Welcome back, {user['username']}!")
-        time.sleep(1)
-        st.rerun()
+    with _centered():
+        st.space("large")
+        _brand("Sign in to analyse your library")
+        with st.form("login", border=True):
+            username = st.text_input("Username")
+            password = st.text_input("Password", type="password")
+            submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if submitted:
+            if not username or not password:
+                st.error("Please enter both username and password")
+            else:
+                ok, user, msg = get_user_manager().authenticate(username, password)
+                if ok:
+                    login(user)
+                    st.rerun()
+                st.error(msg)
+        st.caption(
+            f"Accounts lock for {LOCKOUT_MINUTES} minutes after {MAX_FAILED_ATTEMPTS} failed "
+            "attempts. Another user can reset your password to unlock it.",
+            text_alignment="center",
+        )
+        st.caption(f"`v{__version__}`", text_alignment="center")

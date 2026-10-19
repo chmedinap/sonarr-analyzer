@@ -5,6 +5,7 @@ Background scheduler: runs due analyses in a daemon thread, independent of page 
 import logging
 import os
 import threading
+import time
 from datetime import datetime
 from typing import Optional, Tuple
 
@@ -77,8 +78,15 @@ class Scheduler:
         if mode is None:
             schedule = self.history_db.get_schedule(user_id, instance_name) or {}
             mode = schedule.get("mode") or MODE_FULL
+        started = time.perf_counter()
         ok, message = self._analyse(user_id, instance_name, mode)
-        self.history_db.record_schedule_result(user_id, instance_name, ok, None if ok else message)
+        self.history_db.record_schedule_result(
+            user_id,
+            instance_name,
+            ok,
+            None if ok else message,
+            duration_s=time.perf_counter() - started,
+        )
         if ok:
             logger.info("Scheduled analysis for user %s / %s: %s", user_id, instance_name, message)
         else:
@@ -101,7 +109,11 @@ class Scheduler:
             return False, f"Unexpected error: {e}"
 
         return self.history_db.save_result(
-            user_id, result, datetime.now().strftime(DATE_FORMAT), instance_name
+            user_id,
+            result,
+            datetime.now().strftime(DATE_FORMAT),
+            instance_name,
+            source="scheduled",
         )
 
 

@@ -111,11 +111,11 @@ def test_sonarr_failure_is_recorded(stores, monkeypatch):
     _make_due(history, 1, "default")
 
     def fail(client, **kw):
-        raise SonarrError("🔌 Connection failed")
+        raise SonarrError("Connection failed")
 
     monkeypatch.setattr(scheduler_mod, "run_analysis", fail)
     Scheduler(history, tokens).run_due()
-    assert history.get_schedule(1, "default")["last_error"] == "🔌 Connection failed"
+    assert history.get_schedule(1, "default")["last_error"] == "Connection failed"
 
 
 def test_successful_run_saves_history(stores, monkeypatch):

@@ -112,37 +112,37 @@ class SonarrClient:
         try:
             response = self.session.get(url, timeout=self.timeout, params=params, stream=True)
         except requests.exceptions.Timeout:
-            raise SonarrError(f"⏱️ Request timeout after {self.timeout}s") from None
+            raise SonarrError(f"Request timeout after {self.timeout}s") from None
         except (requests.exceptions.ConnectionError, requests.exceptions.RetryError) as e:
             # Exhausted read-timeout retries surface as ConnectionError(MaxRetryError)
             reason = getattr(e.args[0], "reason", None) if e.args else None
             if isinstance(reason, ReadTimeoutError):
-                raise SonarrError(f"⏱️ Request timeout after {self.timeout}s") from None
-            raise SonarrError("🔌 Connection failed: Check URL and network connectivity") from None
+                raise SonarrError(f"Request timeout after {self.timeout}s") from None
+            raise SonarrError("Connection failed: Check URL and network connectivity") from None
         except requests.exceptions.RequestException as e:
-            raise SonarrError(f"❌ Request error: {e}") from None
+            raise SonarrError(f"Request error: {e}") from None
 
         with response:
             if response.status_code == 401:
-                raise SonarrError("❌ Authentication failed: Invalid API key")
+                raise SonarrError("Authentication failed: Invalid API key")
             if response.status_code == 403:
-                raise SonarrError("❌ Access forbidden: Check API key permissions")
+                raise SonarrError("Access forbidden: Check API key permissions")
             if response.status_code == 404:
-                raise SonarrError("❌ Endpoint not found: Check Sonarr URL and version")
+                raise SonarrError("Endpoint not found: Check Sonarr URL and version")
             if response.status_code >= 500:
-                raise SonarrError(f"❌ Sonarr server error: {response.status_code}")
+                raise SonarrError(f"Sonarr server error: {response.status_code}")
             if not response.ok:
-                raise SonarrError(f"❌ Unexpected response: HTTP {response.status_code}")
+                raise SonarrError(f"Unexpected response: HTTP {response.status_code}")
             body = self._read_body(response)
         try:
             return json.loads(body)
         except ValueError:
-            raise SonarrError("❌ Invalid JSON response from Sonarr") from None
+            raise SonarrError("Invalid JSON response from Sonarr") from None
 
     def _read_body(self, response: requests.Response) -> bytes:
         """Read the body in chunks, refusing anything larger than MAX_RESPONSE_BYTES."""
         too_large = SonarrError(
-            f"❌ Response larger than {MAX_RESPONSE_BYTES // 1024**2} MB: "
+            f"Response larger than {MAX_RESPONSE_BYTES // 1024**2} MB: "
             "check that the URL points at Sonarr"
         )
         declared = response.headers.get("content-length")
@@ -157,7 +157,7 @@ class SonarrClient:
                     raise too_large
                 chunks.append(chunk)
         except requests.exceptions.RequestException:
-            raise SonarrError("🔌 Connection interrupted while reading the response") from None
+            raise SonarrError("Connection interrupted while reading the response") from None
         return b"".join(chunks)
 
     def _get_list(self, endpoint: str, params: Optional[Dict] = None) -> List[Dict]:

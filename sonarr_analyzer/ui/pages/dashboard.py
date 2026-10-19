@@ -1,94 +1,188 @@
+import pandas as pd
 import streamlit as st
 
+from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui.components import (
-    analyses_table,
-    storage_change_metric,
-    storage_evolution_chart,
+    CHANGE_PILLS,
+    NEGATIVE,
+    POSITIVE,
+    SCHEDULE_PILLS,
+    as_pills,
+    color_text,
+    fmt_datetime,
+    fmt_hours,
+    fmt_month,
+    fmt_relative,
+    forecast_chart,
+    go_to,
+    metric_strip,
+    page_header,
+    pill_column,
+    schedule_status,
+    section_header,
+    table,
+)
+from sonarr_analyzer.ui.library import (
+    candidates_table,
+    changes_table,
+    latest_full_analysis,
+    library_metrics,
+    outliers_table,
 )
 from sonarr_analyzer.ui.resources import get_history_db
 from sonarr_analyzer.ui.session import current_instance, current_user
 
+SAVINGS_TAB = "Savings & outliers"
+# Three tables share the row: keep everything but the series name narrow
+COMPACT_COLUMNS = {
+    "Series": st.column_config.TextColumn(width=150),
+    "Codec": st.column_config.TextColumn(width=55),
+    "Size": st.column_config.Column(width=55),
+    "Saving": st.column_config.Column(width=60),
+    "MB/min": st.column_config.Column(width=60),
+    "MB/ep": st.column_config.Column(width=60),
+    "Z": st.column_config.Column(width=45),
+}
+
+
+def _caption(inst: str, ov) -> str:
+    latest = ov.latest
+    parts = [f"Instance `{inst}`", f"Last analysis {fmt_datetime(latest['analysis_date'])}"]
+    parts.append(f"{latest.get('mode', 'full')} mode")
+    sched = ov.schedule
+    if sched and sched.get("enabled"):
+        parts.append(f"scheduled every {fmt_hours(int(sched['frequency_hours']))}")
+    elif sched:
+        parts.append("schedule paused")
+    else:
+        parts.append("not scheduled")
+    return " · ".join(parts)
+
+
+def _short_date(value: str) -> str:
+    return pd.Timestamp(value).strftime("%d %b")
+
 
 def render() -> None:
-    st.title("🏠 Dashboard")
     user_id = current_user()["id"]
     inst = current_instance()
     db = get_history_db()
+    ov = load_overview(db, user_id, inst)
 
-    dates = db.get_analysis_dates(user_id, inst)
-    if not dates:
-        st.info("📭 No analysis data yet. Go to **🔍 Analysis** to run your first analysis.")
+    if not ov.has_data:
+        page_header("Dashboard", f"Instance `{inst}`")
+        st.info("No analysis yet for this instance. Run one to see storage, savings and runway.")
+        st.button(
+            "Run first analysis",
+            type="primary",
+            icon=":material/play_arrow:",
+            on_click=go_to,
+            args=("analysis",),
+        )
         return
 
-    latest_summary = db.get_summary(user_id, dates[0], inst) or {}
-    trends = db.get_global_trends(user_id, inst)
+    actions = page_header("Dashboard", _caption(inst, ov))
+    actions.button("History", icon=":material/history:", on_click=go_to, args=("history",))
+    actions.button(
+        "Run analysis",
+        type="primary",
+        icon=":material/play_arrow:",
+        on_click=go_to,
+        args=("analysis",),
+    )
 
-    col1, col2, col3, col4, col5 = st.columns(5)
-    with col1:
-        st.metric("Total Series", latest_summary.get("total_series", 0))
-    with col2:
-        st.metric("Total Episodes", f"{latest_summary.get('total_episodes', 0):,}")
-    with col3:
-        st.metric("Total Storage", f"{latest_summary.get('total_storage_gb', 0):.2f} GB")
-    with col4:
-        st.metric("Avg Size/Ep", f"{latest_summary.get('mean_avg_size_mb', 0):.2f} MB")
-    with col5:
-        st.metric("Outliers", latest_summary.get("outlier_count", 0))
+    metric_strip(library_metrics(ov))
 
-    info = f"**Latest analysis:** {dates[0][:16]}  ·  **Instance:** `{inst}`"
-    if latest_summary.get("disk_free_gb") is not None:
-        info += (
-            f"  ·  **Library disks:** {latest_summary['disk_free_gb'] / 1024:.2f} TB free of "
-            f"{latest_summary['disk_total_gb'] / 1024:.2f} TB"
+    analysis_df = latest_full_analysis(db, user_id, inst, ov)
+    metric = (ov.latest_full or {}).get("outlier_metric", "avg_size_mb")
+    candidates = candidates_table(analysis_df)
+    outliers = outliers_table(analysis_df, metric)
+    comparison = (
+        db.compare_dates(user_id, ov.previous["analysis_date"], ov.latest["analysis_date"], inst)
+        if ov.previous
+        else None
+    )
+    changes = changes_table(comparison)
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        section_header(
+            "Top re-encode candidates",
+            f"All {len(candidates)}" if len(candidates) else None,
+            "analysis",
+            SAVINGS_TAB,
+            key="dash_cands",
         )
-    st.markdown(info)
-    st.markdown("---")
+        if len(candidates):
+            view = candidates[["Series", "Codec", "Size (GB)", "Saving (GB)"]].head(8)
+            view = view.rename(columns={"Size (GB)": "Size", "Saving (GB)": "Saving"})
+            table(
+                color_text(view, {"Saving": POSITIVE}, {"Size": 0, "Saving": 0}),
+                COMPACT_COLUMNS,
+            )
+        else:
+            st.caption("Run a full analysis to estimate re-encode savings.")
+    with c2:
+        unit = outliers.columns[2]
+        section_header(
+            f"Outliers by {unit}",
+            f"All {len(outliers)}" if len(outliers) else None,
+            "analysis",
+            SAVINGS_TAB,
+            key="dash_outl",
+        )
+        if len(outliers):
+            view = outliers[["Series", "Codec", unit, "Z"]].head(8)
+            table(color_text(view, {"Z": NEGATIVE}), COMPACT_COLUMNS)
+        else:
+            st.caption("No outliers in the latest full analysis.")
+    with c3:
+        if ov.previous:
+            st.subheader(
+                f"Changes {_short_date(ov.previous['analysis_date'])} → "
+                f"{_short_date(ov.latest['analysis_date'])}",
+                anchor=False,
+            )
+        else:
+            st.subheader("Changes", anchor=False)
+        if len(changes):
+            view = changes[["Series", "Status", "Δ Size"]].head(8)
+            view = view.assign(Status=as_pills(view["Status"]))
+            table(view, {"Status": pill_column("Status", CHANGE_PILLS)})
+        else:
+            st.caption(
+                "No changes since the previous analysis."
+                if ov.previous
+                else "Changes appear after the second analysis."
+            )
 
-    if len(dates) >= 2:
-        comparison = db.compare_dates(user_id, dates[1], dates[0], inst)
-        if comparison is not None:
-            new_s = len(comparison[comparison["status"] == "new"])
-            removed_s = len(comparison[comparison["status"] == "removed"])
-
-            st.subheader("📊 Since Previous Analysis")
-            dc1, dc2, dc3, dc4 = st.columns(4)
-            with dc1:
-                st.metric("New Series", new_s, delta=f"+{new_s}" if new_s else None)
-            with dc2:
-                st.metric(
-                    "Removed Series",
-                    removed_s,
-                    delta=f"-{removed_s}" if removed_s else None,
-                    delta_color="inverse",
-                )
-            with dc3:
-                storage_change_metric("Storage Change", comparison["size_change_gb"].sum())
-            with dc4:
-                prev_summary = db.get_summary(user_id, dates[1], inst)
-                if prev_summary:
-                    latest_outliers = latest_summary.get("outlier_count", 0)
-                    outlier_delta = latest_outliers - prev_summary.get("outlier_count", 0)
-                    st.metric(
-                        "Outlier Change",
-                        latest_outliers,
-                        delta=f"{outlier_delta:+d}" if outlier_delta != 0 else None,
-                        delta_color="inverse",
-                    )
-
-            st.subheader("🔝 Top 5 Storage Changes")
-            top5 = comparison.nlargest(5, "size_change_gb")[
-                ["series_title", "size_change_gb", "episodes_change", "status"]
-            ]
-            top5["size_change_gb"] = top5["size_change_gb"].round(2)
-            top5.columns = ["Series", "Size Change (GB)", "Episode Change", "Status"]
-            st.dataframe(top5)
-
-    st.markdown("---")
-
-    if trends is not None and len(trends) > 1:
-        st.subheader("📈 Storage Evolution")
-        storage_evolution_chart(trends, filled=True, height=350)
-
-    st.subheader("📅 All Analyses")
-    if trends is not None and len(trends) > 0:
-        analyses_table(trends)
+    f_col, s_col = st.columns([3, 2])
+    with f_col, st.container(border=True):
+        st.subheader("Storage forecast", anchor=False)
+        if ov.trend is None:
+            st.caption("Needs at least 3 analyses spanning more than a day.")
+        else:
+            line = f"{ov.trend.gb_per_month:+.0f} GB/mo"
+            if ov.runway is not None:
+                line = f"Disk full ≈ **{fmt_month(ov.runway.date)}** · {line}"
+            st.markdown(line)
+            capacity = ov.trend.last_value_gb + ov.free_gb if ov.free_gb is not None else None
+            forecast_chart(ov.trends, ov.trend, capacity, height=130, legend=False)
+    with s_col, st.container(border=True):
+        section_header("Schedules", "Manage", "scheduler", key="dash_sched")
+        schedules = db.list_schedules(user_id)
+        if not schedules:
+            st.caption("No scheduled analyses.")
+        else:
+            rows = pd.DataFrame(
+                {
+                    "Instance": [s["instance_name"] for s in schedules],
+                    "Every": [fmt_hours(int(s["frequency_hours"])) for s in schedules],
+                    "Next": [
+                        fmt_relative(s.get("next_run")) if s.get("enabled") else "—"
+                        for s in schedules
+                    ],
+                    "Status": as_pills(pd.Series([schedule_status(s) for s in schedules])),
+                }
+            )
+            table(rows, {"Status": pill_column("Status", SCHEDULE_PILLS)}, rows=5)

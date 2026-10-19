@@ -55,7 +55,14 @@ def _migration_1_multi_instance(conn: sqlite3.Connection) -> None:
         rebuild_table(conn, "user_tokens", TOKENS_SCHEMA)
 
 
-MIGRATIONS = [_migration_1_multi_instance]
+def _migration_2_connection_status(conn: sqlite3.Connection) -> None:
+    """Result of the last connection test, shown on the Instances page (v0.6)."""
+    conn.execute("ALTER TABLE user_tokens ADD COLUMN last_status TEXT")
+    conn.execute("ALTER TABLE user_tokens ADD COLUMN last_status_message TEXT")
+    conn.execute("ALTER TABLE user_tokens ADD COLUMN last_checked_at TEXT")
+
+
+MIGRATIONS = [_migration_1_multi_instance, _migration_2_connection_status]
 
 
 class TokenManager:
@@ -187,13 +194,22 @@ class TokenManager:
             with connect(self.db_path) as conn:
                 rows = conn.execute(
                     """
-                    SELECT instance_name, sonarr_url, updated_at
+                    SELECT instance_name, sonarr_url, updated_at,
+                           last_status, last_status_message, last_checked_at
                     FROM user_tokens WHERE user_id=?
                     ORDER BY instance_name
                     """,
                     (user_id,),
                 ).fetchall()
-            return [{"instance_name": r[0], "sonarr_url": r[1], "updated_at": r[2]} for r in rows]
+            keys = (
+                "instance_name",
+                "sonarr_url",
+                "updated_at",
+                "last_status",
+                "last_status_message",
+                "last_checked_at",
+            )
+            return [dict(zip(keys, r)) for r in rows]
         except Exception:
             logger.exception("Error listing instances")
             return []
@@ -221,3 +237,24 @@ class TokenManager:
         except Exception:
             logger.exception("Error deleting user tokens")
             return 0
+
+    def record_status(self, user_id: int, instance_name: str, ok: bool, message: str) -> None:
+        """Remember the outcome of the last connection test for an instance."""
+        try:
+            with connect(self.db_path) as conn:
+                conn.execute(
+                    """
+                    UPDATE user_tokens
+                    SET last_status=?, last_status_message=?, last_checked_at=?
+                    WHERE user_id=? AND instance_name=?
+                    """,
+                    (
+                        "connected" if ok else "unreachable",
+                        message,
+                        datetime.now().isoformat(),
+                        user_id,
+                        instance_name,
+                    ),
+                )
+        except Exception:
+            logger.exception("Error recording instance status")

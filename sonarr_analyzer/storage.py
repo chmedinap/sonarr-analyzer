@@ -133,10 +133,23 @@ def _migration_3_media_metrics(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE schedules ADD COLUMN mode TEXT NOT NULL DEFAULT 'full'")
 
 
+def _migration_4_run_details(conn: sqlite3.Connection) -> None:
+    """Recoverable space, who/what started an analysis and how long it took (v0.6)."""
+    conn.execute("ALTER TABLE analysis_summary ADD COLUMN recoverable_gb REAL")
+    conn.execute("ALTER TABLE analysis_summary ADD COLUMN candidate_count INTEGER")
+    conn.execute("ALTER TABLE analysis_summary ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+    conn.execute("ALTER TABLE analysis_summary ADD COLUMN triggered_by TEXT")
+    conn.execute("ALTER TABLE analysis_summary ADD COLUMN duration_s REAL")
+    conn.execute("ALTER TABLE schedules ADD COLUMN last_duration_s REAL")
+    conn.execute("ALTER TABLE history ADD COLUMN potential_savings_gb REAL")
+    conn.execute("ALTER TABLE history ADD COLUMN target_mb_per_min REAL")
+
+
 MIGRATIONS = [
     _migration_1_multi_instance,
     _migration_2_schedule_status,
     _migration_3_media_metrics,
+    _migration_4_run_details,
 ]
 
 
@@ -181,6 +194,11 @@ class HistoryDatabase:
         mode: str = "full",
         disk_total_gb: Optional[float] = None,
         disk_free_gb: Optional[float] = None,
+        recoverable_gb: Optional[float] = None,
+        candidate_count: Optional[int] = None,
+        source: str = "manual",
+        triggered_by: Optional[str] = None,
+        duration_s: Optional[float] = None,
     ) -> Tuple[bool, str]:
         try:
             if analysis_date is None:
@@ -233,6 +251,8 @@ class HistoryDatabase:
                         _num(row.get("mb_per_min")),
                         _num(row.get("total_minutes")),
                         row.get("primary_codec", "Unknown"),
+                        _num(row.get("potential_savings_gb")),
+                        _num(row.get("target_mb_per_min")),
                     )
                     for _, row in df.iterrows()
                 ]
@@ -243,8 +263,8 @@ class HistoryDatabase:
                         user_id, instance_name, analysis_date, series_id, series_title,
                         year, status, episode_count, total_size_gb, avg_size_mb,
                         z_score, is_outlier, primary_quality, mb_per_min, total_minutes,
-                        primary_codec
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        primary_codec, potential_savings_gb, target_mb_per_min
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     series_data,
                 )
@@ -255,8 +275,9 @@ class HistoryDatabase:
                         user_id, instance_name, analysis_date, total_series, total_episodes,
                         total_storage_gb, mean_avg_size_mb, std_avg_size_mb,
                         outlier_count, outlier_percentage, mode, outlier_metric,
-                        disk_total_gb, disk_free_gb
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        disk_total_gb, disk_free_gb, recoverable_gb, candidate_count,
+                        source, triggered_by, duration_s
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,
                     (
                         user_id,
@@ -274,6 +295,11 @@ class HistoryDatabase:
                         stats.get("metric", "avg_size_mb"),
                         _num(disk_total_gb),
                         _num(disk_free_gb),
+                        _num(recoverable_gb),
+                        candidate_count,
+                        source,
+                        triggered_by,
+                        _num(duration_s),
                     ),
                 )
 
@@ -284,10 +310,20 @@ class HistoryDatabase:
             return False, f"Error saving analysis: {str(e)}"
 
     def save_result(
-        self, user_id: int, result, analysis_date: str, instance_name: str = "default"
+        self,
+        user_id: int,
+        result,
+        analysis_date: str,
+        instance_name: str = "default",
+        source: str = "manual",
+        triggered_by: Optional[str] = None,
     ) -> Tuple[bool, str]:
-        """Save an analysis.AnalysisResult (replacing any analysis at the same date)."""
+        """
+        Save an analysis.AnalysisResult (replacing any analysis at the same date).
+        `source` is "manual" or "scheduled"; `triggered_by` the username for manual runs.
+        """
         disk = result.disk
+        full = result.mode == "full"
         return self.save_analysis(
             user_id,
             result.analysis_df,
@@ -298,6 +334,12 @@ class HistoryDatabase:
             mode=result.mode,
             disk_total_gb=disk.total_gb if disk else None,
             disk_free_gb=disk.free_gb if disk else None,
+            # Fast analyses cannot estimate savings: leave them unknown, not zero
+            recoverable_gb=getattr(result, "recoverable_gb", None) if full else None,
+            candidate_count=getattr(result, "candidate_count", None) if full else None,
+            source=source,
+            triggered_by=triggered_by,
+            duration_s=getattr(result, "duration_s", None),
         )
 
     def get_analysis_dates(self, user_id: int, instance_name: str = "default") -> List[str]:
@@ -345,7 +387,8 @@ class HistoryDatabase:
                 SELECT user_id, instance_name, analysis_date, total_series, total_episodes,
                        total_storage_gb, mean_avg_size_mb, std_avg_size_mb,
                        outlier_count, outlier_percentage, mode, outlier_metric,
-                       disk_total_gb, disk_free_gb
+                       disk_total_gb, disk_free_gb, recoverable_gb, candidate_count,
+                       source, triggered_by, duration_s
                 FROM analysis_summary
                 WHERE user_id=? AND instance_name=? AND analysis_date=?
                 """,
@@ -710,16 +753,29 @@ class HistoryDatabase:
         return claimed
 
     def record_schedule_result(
-        self, user_id: int, instance_name: str, ok: bool, error: Optional[str] = None
+        self,
+        user_id: int,
+        instance_name: str,
+        ok: bool,
+        error: Optional[str] = None,
+        duration_s: Optional[float] = None,
     ) -> None:
         try:
             with connect(self.db_path) as conn:
                 conn.execute(
                     """
-                    UPDATE schedules SET last_run=?, last_status=?, last_error=?
+                    UPDATE schedules
+                    SET last_run=?, last_status=?, last_error=?, last_duration_s=?
                     WHERE user_id=? AND instance_name=?
                     """,
-                    (_now(), "ok" if ok else "error", error, user_id, instance_name),
+                    (
+                        _now(),
+                        "ok" if ok else "error",
+                        error,
+                        _num(duration_s),
+                        user_id,
+                        instance_name,
+                    ),
                 )
         except Exception:
             logger.exception("Error recording schedule result")

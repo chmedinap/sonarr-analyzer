@@ -53,3 +53,13 @@ def test_free_space_runs_out():
     assert abs(when - pd.Timestamp("2024-01-08")) < pd.Timedelta(seconds=1)
     shrinking = fit_storage_trend(["2024-01-01", "2024-01-02", "2024-01-03"], [3, 2, 1])
     assert shrinking.date_free_space_runs_out(50) is None
+
+
+def test_r_squared_and_runway_range():
+    trend = fit_storage_trend(
+        ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"], [100, 112, 118, 130]
+    )
+    assert 0.9 < trend.r_squared < 1
+    runway = trend.runway(100)
+    assert runway.earliest < runway.date < runway.latest
+    assert runway.months == pytest.approx(runway.days / (365.25 / 12))

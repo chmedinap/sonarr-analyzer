@@ -10,7 +10,7 @@ import streamlit as st
 from sonarr_analyzer.ui.resources import get_token_manager, get_user_manager
 
 # Everything derived from a specific user + instance. Cleared whenever either changes.
-RESULT_KEYS = ("analysis_df", "episodefile_df", "stats", "analysis_date", "sidebar_delta")
+RESULT_KEYS = ("analysis_result", "analysis_date", "analysis_z", "sidebar_delta")
 
 
 def is_logged_in() -> bool:

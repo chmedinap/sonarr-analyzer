@@ -1,18 +1,20 @@
 """
 Sonarr Analyzer
-Analyzes average file size per episode for TV series managed by Sonarr.
-Features: multi-instance, dashboard, episode breakdown, codec distribution,
-          storage forecast, scheduled analysis, and user profile.
+Storage analysis for Sonarr libraries: outliers, re-encode savings, disk runway,
+history and scheduled analyses. This module is only the shell: navigation, sidebar
+and authentication gating; pages live in sonarr_analyzer/ui/pages.
 """
 
 import logging
 import os
-from typing import Callable, Dict
+from typing import Callable, Dict, List, Tuple
 
 import streamlit as st
 
 from sonarr_analyzer import __version__
+from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui import session
+from sonarr_analyzer.ui.components import fmt_datetime, fmt_relative, fmt_size
 from sonarr_analyzer.ui.pages import (
     analysis,
     config,
@@ -23,7 +25,12 @@ from sonarr_analyzer.ui.pages import (
     scheduler,
     users,
 )
-from sonarr_analyzer.ui.resources import get_history_db, get_scheduler, get_user_manager
+from sonarr_analyzer.ui.resources import (
+    get_history_db,
+    get_scheduler,
+    get_token_manager,
+    get_user_manager,
+)
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
@@ -31,107 +38,144 @@ logging.basicConfig(
 )
 
 st.set_page_config(
-    page_title="Sonarr Analyzer", page_icon="📊", layout="wide", initial_sidebar_state="expanded"
+    page_title="Sonarr Analyzer",
+    page_icon=":material/monitoring:",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-st.markdown(
-    """
+# The design's tighter page padding; the only CSS the app needs
+LAYOUT_CSS = """
 <style>
-    div[data-testid="stMetricValue"] { font-size: 28px; }
+[data-testid="stMainBlockContainer"] { padding-top: 3rem; padding-left: 1.75rem;
+                                       padding-right: 1.75rem; }
+[data-testid="stSidebarUserContent"] { padding-top: 0.5rem; }
 </style>
-""",
-    unsafe_allow_html=True,
-)
+"""
 
-PAGES: Dict[str, Callable[[], None]] = {
-    "🏠 Dashboard": dashboard.render,
-    "🔍 Analysis": analysis.render,
-    "📈 Historical Data": history.render,
-    "🔑 Configuration": config.render,
-    "👤 My Profile": profile.render,
-    "👥 User Management": users.render,
-    "⏰ Scheduler": scheduler.render,
-}
+PageSpec = Tuple[str, str, str, Callable[[], None]]  # key, title, icon, render
+SECTIONS: List[Tuple[str, List[PageSpec]]] = [
+    (
+        "Library",
+        [
+            ("dashboard", "Dashboard", ":material/space_dashboard:", dashboard.render),
+            ("analysis", "Analysis", ":material/query_stats:", analysis.render),
+            ("history", "History & forecast", ":material/timeline:", history.render),
+        ],
+    ),
+    ("Automation", [("scheduler", "Scheduler", ":material/schedule:", scheduler.render)]),
+    (
+        "Settings",
+        [
+            ("instances", "Instances", ":material/dns:", config.render),
+            ("users", "Users", ":material/group:", users.render),
+            ("profile", "My profile", ":material/person:", profile.render),
+        ],
+    ),
+]
 
 
-def render_sidebar() -> str:
+def build_pages() -> Dict[str, "st.Page"]:
+    return {
+        key: st.Page(render, title=title, icon=icon, url_path=key, default=key == "dashboard")
+        for _, specs in SECTIONS
+        for key, title, icon, render in specs
+    }
+
+
+def render_instance_selector() -> None:
+    user_id = session.current_user()["id"]
+    names = [i["instance_name"] for i in get_token_manager().list_instances(user_id)]
+    current = session.current_instance()
+    if current not in names and st.session_state.get("current_sonarr_url"):
+        names.append(current)  # used without saving
+    if not names:
+        st.caption("No Sonarr instance yet")
+        st.page_link(PAGES["instances"], label="Add an instance", icon=":material/add:")
+        return
+
+    def switch() -> None:
+        session.activate_instance(st.session_state["sidebar_instance"])
+
+    st.selectbox(
+        "Instance",
+        names,
+        index=names.index(current) if current in names else 0,
+        key="sidebar_instance",
+        on_change=switch,
+    )
+
+
+def render_last_analysis() -> None:
+    ov = load_overview(get_history_db(), session.current_user()["id"], session.current_instance())
+    if not ov.has_data:
+        return
+    change = ov.delta("total_storage_gb")
+    rows = [
+        ("Date", fmt_datetime(ov.latest["analysis_date"], with_year=False)),
+        ("Storage", fmt_size(ov.latest["total_storage_gb"])),
+    ]
+    if change is not None:
+        color = "red" if change > 0 else "green"
+        rows.append(("Since previous", f":{color}[{fmt_size(change, signed=True)}]"))
+    if ov.schedule and ov.schedule.get("enabled"):
+        rows.append(("Next run", fmt_relative(ov.schedule.get("next_run"))))
+
+    st.caption("**Last analysis**")
+    for label, value in rows:
+        left, right = st.columns([1, 1.3])
+        left.caption(label)
+        right.markdown(value)
+
+
+def render_sidebar() -> None:
     user = session.current_user()
-    inst = session.current_instance()
-
     with st.sidebar:
-        st.title("📊 Sonarr Analyzer")
-        st.markdown(f"### v{__version__}")
-        st.markdown("---")
-        st.markdown(f"**User:** {user['username']}")
-        if inst != "default":
-            st.markdown(f"**Instance:** `{inst}`")
-        st.markdown("---")
-
-        page = st.radio("Navigation", options=list(PAGES), label_visibility="collapsed")
-        st.markdown("---")
-
-        if st.session_state.get("analysis_df") is not None:
-            df = st.session_state["analysis_df"]
-            st.markdown("### Last Analysis")
-            st.metric("Series", len(df))
-            st.metric("Storage", f"{df['total_size_gb'].sum():.2f} GB")
-
-        render_history_summary(user["id"], inst)
-
-        st.markdown("---")
-        if st.button("🚪 Logout", type="secondary"):
+        st.markdown("#### :material/monitoring: Sonarr Analyzer")
+        st.caption(f"`v{__version__}`")
+        render_instance_selector()
+        for section, specs in SECTIONS:
+            st.caption(f"**{section.upper()}**")
+            for key, *_ in specs:
+                st.page_link(PAGES[key])
+        st.divider()
+        render_last_analysis()
+        st.divider()
+        left, right = st.columns([3, 1], vertical_alignment="center")
+        left.markdown(f":material/account_circle: {user['username']}")
+        if right.button(
+            "", icon=":material/logout:", type="tertiary", help="Sign out", key="logout"
+        ):
             session.logout()
-    return page
 
 
-def render_history_summary(user_id: int, inst: str) -> None:
-    db = get_history_db()
-    dates = db.get_analysis_dates(user_id, inst)
-    if not dates:
-        return
-    st.markdown("---")
-    st.markdown("### Historical Data")
-    st.metric("Analyses Saved", len(dates))
-    st.caption(f"Latest: {dates[0][:10]}")
-
-    if len(dates) < 2:
-        return
-    # Recompute when a newer analysis lands (e.g. from the background scheduler)
-    delta = st.session_state.get("sidebar_delta")
-    if delta is None or delta["latest"] != dates[0]:
-        comparison = db.compare_dates(user_id, dates[1], dates[0], inst)
-        if comparison is None:
-            return
-        delta = {
-            "latest": dates[0],
-            "new": int((comparison["status"] == "new").sum()),
-            "removed": int((comparison["status"] == "removed").sum()),
-            "storage_change": float(comparison["size_change_gb"].sum()),
-            "date_from": dates[1][:10],
-            "date_to": dates[0][:10],
-        }
-        st.session_state["sidebar_delta"] = delta
-
-    st.markdown("**Since previous:**")
-    st.caption(f"🆕 {delta['new']} new  ·  🗑️ {delta['removed']} removed")
-    change = delta["storage_change"]
-    icon = "🔴" if change > 0 else "🟢"
-    st.caption(f"{icon} {change:+.1f} GB  ({delta['date_from']} → {delta['date_to']})")
+PAGES: Dict[str, "st.Page"] = {}
 
 
 def main() -> None:
     get_scheduler()
 
     if not get_user_manager().has_users():
-        login.render_first_run()
+        setup = st.Page(login.render_first_run, title="Create account", url_path="setup")
+        st.navigation([setup], position="hidden").run()
         return
 
     if not session.is_logged_in() or not session.refresh_user():
-        login.render_login()
+        sign_in = st.Page(login.render_login, title="Sign in", url_path="login")
+        st.navigation([sign_in], position="hidden").run()
         return
 
-    page = render_sidebar()
-    PAGES[page]()
+    st.html(LAYOUT_CSS)
+    PAGES.clear()
+    PAGES.update(build_pages())
+    current = st.navigation(list(PAGES.values()), position="hidden")
+
+    target = st.session_state.pop("nav_target", None)
+    if target in PAGES and PAGES[target].url_path != current.url_path:
+        st.switch_page(PAGES[target])
+
+    render_sidebar()
+    current.run()
 
 
 if __name__ == "__main__":

@@ -2,7 +2,6 @@ from datetime import datetime
 from typing import Dict, Optional
 
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -15,18 +14,42 @@ from sonarr_analyzer.analysis import (
     METRIC_UNITS,
     MODE_FAST,
     MODE_FULL,
-    estimate_savings,
+    AnalysisResult,
     run_analysis,
 )
-from sonarr_analyzer.media import EFFICIENT_CODECS, DiskUsage
+from sonarr_analyzer.media import DiskUsage
+from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.sonarr_client import DEFAULT_TIMEOUT, SonarrClient, SonarrError
 from sonarr_analyzer.storage import DATE_FORMAT
+from sonarr_analyzer.ui.components import (
+    ACCENT,
+    KIND_PILLS,
+    NEGATIVE,
+    as_pills,
+    codec_order,
+    color_text,
+    fmt_datetime,
+    fmt_month,
+    fmt_months,
+    fmt_size,
+    go_to,
+    metric_strip,
+    page_header,
+    pill_column,
+    share_bar,
+    table,
+)
+from sonarr_analyzer.ui.library import candidates_table, library_metrics, outliers_table
 from sonarr_analyzer.ui.resources import get_history_db
 from sonarr_analyzer.ui.session import current_instance, current_user
 
-MODE_LABELS = {
-    MODE_FULL: "Full — every episode file: codec, runtime, MB/minute, per-episode detail",
-    MODE_FAST: "Fast — series totals only (one request): storage and MB/episode",
+TABS = ["Savings & outliers", "Series", "Charts", "Episodes"]
+MODES = {"Full": MODE_FULL, "Fast": MODE_FAST}
+MODE_DESCRIPTIONS = {
+    MODE_FULL: "Every episode file: codec, runtime, MB/min, re-encode estimates and per-episode "
+    "detail. ~13 s for 500 series.",
+    MODE_FAST: "Series totals only, one request (~1 s). Tracks growth; no codec, outliers use "
+    "MB/episode.",
 }
 METRIC_CHOICES = {
     "auto": "Auto (MB per minute when runtimes are available)",
@@ -35,507 +58,488 @@ METRIC_CHOICES = {
 }
 
 
-def render() -> None:
-    st.title("📊 Current Analysis")
-    user = current_user()
-    inst = current_instance()
+# ---------------------------------------------------------------------------
+# Run panel
+# ---------------------------------------------------------------------------
 
-    sonarr_url = st.session_state.get("current_sonarr_url", "")
-    api_key = st.session_state.get("current_api_key", "")
 
-    if not sonarr_url or not api_key:
-        st.warning("⚠️ Please configure your Sonarr connection first")
-        st.info("Go to **🔑 Configuration** in the sidebar to set up your Sonarr credentials")
-        return
+def _options_summary(mode: str) -> str:
+    metric = st.session_state.get("opt_metric", "auto")
+    if mode == MODE_FAST:
+        metric_text = "MB/episode (fast mode)"
+    elif metric == "auto":
+        metric_text = "auto (MB/min)"
+    else:
+        metric_text = METRIC_UNITS[metric]
+    parts = [
+        f"outlier metric: {metric_text}",
+        f"z ≥ {st.session_state.get('opt_z', DEFAULT_Z_THRESHOLD):.1f}",
+    ]
+    absolute = st.session_state.get("opt_abs", 0.0)
+    if absolute:
+        parts.append(f"absolute ≥ {absolute:g}")
+    parts.append(f"{st.session_state.get('opt_workers', DEFAULT_WORKERS)} parallel requests")
+    parts.append(f"timeout {st.session_state.get('opt_timeout', DEFAULT_TIMEOUT)} s")
+    return " · ".join(parts)
 
-    with st.expander("🔧 Current Configuration"):
-        st.write(f"**User:** {user['username']}  |  **Instance:** `{inst}`")
-        st.write(f"**Sonarr URL:** {sonarr_url}")
-        st.write(f"**API Key:** {'*' * 20}{api_key[-4:]}")
 
-    mode = st.radio(
-        "Analysis mode", list(MODE_LABELS), format_func=MODE_LABELS.get, key="analysis_mode"
-    )
-
-    with st.expander("🔧 Advanced Options"):
-        metric_choice = st.selectbox(
+def _options_popover(mode: str) -> None:
+    with st.popover("Options", icon=":material/tune:"):
+        st.selectbox(
             "Outlier metric",
             list(METRIC_CHOICES),
             format_func=METRIC_CHOICES.get,
+            key="opt_metric",
             disabled=mode == MODE_FAST,
             help="Fast mode has no runtimes, so it always uses MB per episode.",
         )
-        z_threshold = st.number_input(
-            "Z-Score Threshold",
-            min_value=1.0,
-            max_value=5.0,
-            value=DEFAULT_Z_THRESHOLD,
-            step=0.5,
+        st.number_input("Z-score threshold", 1.0, 5.0, DEFAULT_Z_THRESHOLD, 0.5, key="opt_z")
+        st.number_input(
+            "Absolute threshold, in the metric's unit (0 = off)",
+            0.0,
+            10000.0,
+            0.0,
+            key="opt_abs",
         )
-        absolute_threshold = st.number_input(
-            "Absolute threshold, in the outlier metric's unit (0 = off)",
-            min_value=0.0,
-            max_value=10000.0,
-            value=0.0,
-        )
-        workers = st.number_input(
-            "Parallel requests to Sonarr", min_value=1, max_value=16, value=DEFAULT_WORKERS
-        )
-        timeout = st.number_input(
-            "Request Timeout (s)", min_value=5, max_value=60, value=DEFAULT_TIMEOUT
-        )
-        save_to_history = st.checkbox("💾 Save to history", value=True)
-
-    if st.button("🚀 Run Analysis", type="primary"):
-        _run(
-            user["id"],
-            inst,
-            sonarr_url,
-            api_key,
-            int(timeout),
-            z_threshold,
-            absolute_threshold or None,
-            save_to_history,
-            mode=mode,
-            metric=None if metric_choice == "auto" or mode == MODE_FAST else metric_choice,
-            workers=int(workers),
-        )
-
-    if st.session_state.get("analysis_df") is not None:
-        display_analysis_results()
+        st.number_input("Parallel requests", 1, 16, DEFAULT_WORKERS, key="opt_workers")
+        st.number_input("Request timeout (s)", 5, 60, DEFAULT_TIMEOUT, key="opt_timeout")
 
 
-def _run(
-    user_id: int,
-    inst: str,
-    sonarr_url: str,
-    api_key: str,
-    timeout: int,
-    z_threshold: float,
-    absolute_threshold: Optional[float],
-    save_to_history: bool,
-    mode: str = MODE_FULL,
-    metric: Optional[str] = None,
-    workers: int = DEFAULT_WORKERS,
-) -> None:
-    progress_bar = st.progress(0.0)
-    status_text = st.empty()
+def _run_panel(user: Dict, inst: str, url: str, api_key: str) -> None:
+    with st.container(border=True):
+        cols = st.columns([1.1, 3.0, 1.5, 1.4, 1.4], vertical_alignment="center")
+        with cols[0]:
+            label = st.segmented_control(
+                "Mode", list(MODES), default="Full", required=True, key="analysis_mode"
+            )
+        mode = MODES[label or "Full"]
+        cols[1].caption(MODE_DESCRIPTIONS[mode])
+        with cols[2]:
+            save = st.toggle("Save to history", value=True, key="opt_save")
+        with cols[3]:
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                _options_popover(mode)
+        with cols[4]:
+            run = st.button(
+                "Run analysis", type="primary", icon=":material/play_arrow:", width="stretch"
+            )
+        st.caption(f"`{_options_summary(mode)}`")
 
-    def on_progress(done: int, total: int, title: str) -> None:
-        progress_bar.progress(done / total)
-        status_text.text(f"Processing {done}/{total}: {title}")
+    if run:
+        _run(user, inst, url, api_key, mode, save)
 
+
+def _run(user: Dict, inst: str, url: str, api_key: str, mode: str, save: bool) -> None:
+    metric_choice = st.session_state.get("opt_metric", "auto")
+    workers = int(st.session_state.get("opt_workers", DEFAULT_WORKERS))
+    slot = st.empty()
+    messages = []
     try:
-        with SonarrClient(sonarr_url, api_key, timeout, pool_size=max(10, workers)) as client:
-            if client.url_warning:
-                st.warning(f"⚠️ {client.url_warning}")
-            with st.spinner("🔄 Analysing library..."):
+        with slot.status("Analysing library…", expanded=True):
+            progress = st.progress(0.0, text="Fetching series…")
+
+            def on_progress(done: int, total: int, title: str) -> None:
+                progress.progress(done / total, text=f"{done}/{total} · {title}")
+
+            timeout = int(st.session_state.get("opt_timeout", DEFAULT_TIMEOUT))
+            with SonarrClient(url, api_key, timeout, pool_size=max(10, workers)) as client:
+                if client.url_warning:
+                    messages.append(("warning", client.url_warning))
                 result = run_analysis(
                     client,
-                    z_threshold,
-                    absolute_threshold,
+                    st.session_state.get("opt_z", DEFAULT_Z_THRESHOLD),
+                    st.session_state.get("opt_abs", 0.0) or None,
                     max_workers=workers,
                     progress_cb=on_progress,
                     mode=mode,
-                    metric=metric,
+                    metric=None if metric_choice == "auto" or mode == MODE_FAST else metric_choice,
                 )
     except SonarrError as e:
-        st.error(str(e))
+        slot.error(str(e), icon=":material/error:")
         return
     except Exception as e:
-        st.error(f"❌ Unexpected error: {str(e)}")
+        slot.error(f"Unexpected error: {e}", icon=":material/error:")
         st.exception(e)
         return
-    finally:
-        progress_bar.empty()
-        status_text.empty()
-
-    if mode == MODE_FAST:
-        st.success(f"✅ Found {result.total_series} series (fast mode: totals only)")
-    else:
-        st.success(
-            f"✅ Found {result.total_series} series and {len(result.episodefile_df)} episode files"
-        )
-    if result.failed_series:
-        failed = result.failed_series
-        sample = ", ".join(failed[:5])
-        extra = f" (+{len(failed) - 5} more)" if len(failed) > 5 else ""
-        st.warning(f"⚠️ Could not fetch files for {len(failed)} series: {sample}{extra}")
 
     analysis_date = datetime.now().strftime(DATE_FORMAT)
-    if save_to_history:
-        ok, msg = get_history_db().save_result(user_id, result, analysis_date, inst)
-        if ok:
-            st.success(f"💾 {msg}")
-        else:
-            st.warning(f"⚠️ {msg}")
+    saved_text = "not saved"
+    if save:
+        ok, msg = get_history_db().save_result(
+            user["id"], result, analysis_date, inst, source="manual", triggered_by=user["username"]
+        )
+        saved_text = "saved to history" if ok else "not saved"
+        if not ok:
+            messages.append(("warning", msg))
 
-    st.session_state["analysis_df"] = result.analysis_df
-    st.session_state["episodefile_df"] = result.episodefile_df if mode == MODE_FULL else None
-    st.session_state["stats"] = result.stats
+    files = f", {len(result.episodefile_df):,} files" if mode == MODE_FULL else " (fast mode)"
+    slot.success(
+        f"Complete · {result.total_series:,} series{files} in {result.duration_s or 0:.0f} s · "
+        f"{saved_text}",
+        icon=":material/check_circle:",
+    )
+    if result.failed_series:
+        failed = result.failed_series
+        extra = f" (+{len(failed) - 5} more)" if len(failed) > 5 else ""
+        messages.append(
+            (
+                "warning",
+                f"Could not fetch files for {len(failed)} series: {', '.join(failed[:5])}{extra}",
+            )
+        )
+    for kind, text in messages:
+        getattr(st, kind)(text)
+
+    st.session_state["analysis_result"] = result
     st.session_state["analysis_date"] = analysis_date
-    st.session_state["disk"] = result.disk
+    st.session_state["analysis_z"] = st.session_state.get("opt_z", DEFAULT_Z_THRESHOLD)
     st.session_state.pop("sidebar_delta", None)
-    st.success("✅ Analysis complete!")
 
 
-def display_analysis_results() -> None:
-    analysis_df = st.session_state["analysis_df"]
-    stats = st.session_state["stats"]
-    episodefile_df: Optional[pd.DataFrame] = st.session_state.get("episodefile_df")
-    disk: Optional[DiskUsage] = st.session_state.get("disk")
-    metric = stats.get("metric", METRIC_PER_EPISODE)
+# ---------------------------------------------------------------------------
+# Results
+# ---------------------------------------------------------------------------
 
-    st.markdown("---")
-    col1, col2, col3, col4, col5 = st.columns(5)
-    with col1:
-        st.metric("Total Series", len(analysis_df))
-    with col2:
-        st.metric("Total Episodes", f"{int(analysis_df['episode_count'].sum()):,}")
-    with col3:
-        st.metric("Total Storage", f"{analysis_df['total_size_gb'].sum():.2f} GB")
-    with col4:
-        st.metric("Avg Size/Episode", f"{analysis_df['avg_size_mb'].mean():.2f} MB")
-    with col5:
+
+def _saved_result(user_id: int, inst: str, ov) -> Optional[AnalysisResult]:
+    """The newest saved analysis (preferring a full one) as an AnalysisResult."""
+    summary = ov.latest_full or ov.latest
+    if not summary:
+        return None
+    df = get_history_db().load_analysis(user_id, summary["analysis_date"], inst)
+    if df is None:
+        return None
+    df = df.rename(columns={"series_title": "title"})
+    metric = summary.get("outlier_metric") or METRIC_PER_EPISODE
+    if metric not in df or df[metric].isna().all():
+        metric = METRIC_PER_EPISODE
+    disk = None
+    if summary.get("disk_total_gb") is not None and not pd.isna(summary.get("disk_total_gb")):
+        disk = DiskUsage(
+            int(summary["disk_total_gb"] * 1024**3), int(summary["disk_free_gb"] * 1024**3), []
+        )
+    return AnalysisResult(
+        analysis_df=df,
+        episodefile_df=pd.DataFrame(),
+        stats={
+            "metric": metric,
+            "mean": float(df[metric].mean()),
+            "outlier_count": int(summary.get("outlier_count") or 0),
+        },
+        total_series=len(df),
+        mode=summary.get("mode", MODE_FULL),
+        disk=disk,
+    )
+
+
+def render() -> None:
+    user = current_user()
+    inst = current_instance()
+    url = st.session_state.get("current_sonarr_url", "")
+    api_key = st.session_state.get("current_api_key", "")
+
+    caption = f"Scan `{inst}` · {url} · API key ••••{api_key[-4:]}" if url and api_key else None
+    page_header("Analysis", caption)
+
+    if not url or not api_key:
+        st.warning("No Sonarr instance is active.")
+        st.button(
+            "Add an instance",
+            icon=":material/dns:",
+            on_click=go_to,
+            args=("instances",),
+        )
+        return
+
+    _run_panel(user, inst, url, api_key)
+
+    ov = load_overview(get_history_db(), user["id"], inst)
+    result: Optional[AnalysisResult] = st.session_state.get("analysis_result")
+    if result is None:
+        result = _saved_result(user["id"], inst, ov)
+        if result is None:
+            st.info("Run an analysis to see savings, outliers and per-series detail.")
+            return
+        date = (ov.latest_full or ov.latest)["analysis_date"]
+        st.caption(f"Showing the saved analysis from {fmt_datetime(date)}.")
+
+    if ov.has_data:
+        metric_strip(library_metrics(ov))
+
+    tabs = st.tabs(TABS, key="analysis_tab", default=TABS[0], on_change="rerun")
+    with tabs[0]:
+        _savings_tab(result, ov)
+    with tabs[1]:
+        _series_tab(result)
+    with tabs[2]:
+        _charts_tab(result)
+    with tabs[3]:
+        _episodes_tab(result)
+
+
+def _savings_tab(result: AnalysisResult, ov) -> None:
+    df = result.analysis_df
+    metric = result.stats.get("metric", METRIC_PER_EPISODE)
+    if "potential_savings_gb" not in df or df["potential_savings_gb"].isna().all():
+        st.info("Re-encode estimates need a full analysis (codec and runtime data).")
+        savings = pd.Series(0.0, index=df.index)
+    else:
+        savings = df["potential_savings_gb"].fillna(0)
+
+    candidates = candidates_table(df)
+    total = float(candidates["Saving (GB)"].sum()) if len(candidates) else 0.0
+    outliers = df[df["is_outlier"]]
+    outlier_saving = float(savings[outliers.index].sum())
+    old_codec_outliers = int((savings[outliers.index] >= 0.1).sum())
+
+    b1, b2, b3 = st.columns(3)
+    with b1, st.container(border=True):
         st.metric(
-            "Outliers",
-            stats.get("outlier_count", 0),
-            f"{stats.get('outlier_percentage', 0):.2f}%",
-            delta_color="inverse",
+            "Recoverable by re-encoding",
+            fmt_size(total),
+            delta=f"{len(candidates)} series · H.264 or older → HEVC",
+            delta_color="green",
+            delta_arrow="off",
         )
-    caption = (
-        f"Outliers flagged by **{METRIC_LABELS[metric]}** "
-        f"(library mean {stats.get('mean', 0):.1f} {METRIC_UNITS[metric]})"
-    )
-    if disk:
-        caption += (
-            f"  ·  Library disks: {disk.free_gb / 1024:.2f} TB free "
-            f"of {disk.total_gb / 1024:.2f} TB"
+    with b2, st.container(border=True):
+        st.metric(
+            "From outliers only",
+            fmt_size(outlier_saving),
+            delta=f"{old_codec_outliers} of {len(outliers)} outliers are in older codecs",
+            delta_color="off",
+            delta_arrow="off",
         )
-    st.caption(caption)
+    with b3, st.container(border=True):
+        before = after = None
+        if ov.trend is not None and ov.free_gb is not None and total:
+            before = ov.trend.runway(ov.free_gb)
+            after = ov.trend.runway(ov.free_gb + total)
+        if before is not None and after is not None:
+            st.metric(
+                "Extends disk runway by",
+                fmt_months(after.days - before.days),
+                delta=f"{fmt_month(before.date)} → {fmt_month(after.date)}",
+                delta_color="green",
+                delta_arrow="off",
+            )
+        else:
+            st.metric(
+                "Extends disk runway by",
+                "—",
+                help="Needs savings, disk data and at least 3 analyses over more than a day",
+            )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["📋 Table", "📊 Charts", "🎬 Episode Breakdown", "🚨 Outliers & Savings"]
+    head, action = st.columns([4, 1], vertical_alignment="center")
+    head.subheader("Re-encode candidates", anchor=False)
+    if len(candidates):
+        action.download_button(
+            "Download CSV",
+            candidates.to_csv(index=False).encode("utf-8"),
+            "reencode_candidates.csv",
+            "text/csv",
+            icon=":material/download:",
+            width="stretch",
+        )
+        st.dataframe(
+            candidates,
+            hide_index=True,
+            height=min(len(candidates), 10) * 32 + 38,
+            row_height=32,
+            column_config={
+                "Saving (GB)": st.column_config.ProgressColumn(
+                    "Potential saving",
+                    format="%.1f GB",
+                    min_value=0,
+                    max_value=float(candidates["Saving (GB)"].max()),
+                    color="green",
+                ),
+            },
+        )
+        st.caption(
+            "Conservative: each series is assumed to end up at the upper quartile MB/min of "
+            "your own HEVC/AV1 series at the same resolution, never below half its current "
+            "size. HEVC/AV1 series are excluded."
+        )
+    else:
+        st.caption("No series in an older codec would free at least 1 GB by re-encoding to HEVC.")
+
+    z = st.session_state.get("analysis_z")
+    unit = METRIC_UNITS.get(metric, "MB/ep")
+    detail = f" above z {z:.1f}" if z else ""
+    st.subheader(f"Outliers · {len(outliers)} series{detail} in {unit}", anchor=False)
+    table_df = outliers_table(df, metric, result.stats.get("mean"))
+    if len(table_df):
+        view = table_df.drop(columns=["Codec"]).assign(Kind=as_pills(table_df["Kind"]))
+        table(
+            color_text(view, {"Z": NEGATIVE}),
+            {
+                "Kind": pill_column("Kind", KIND_PILLS),
+                "Why": st.column_config.TextColumn(width="large"),
+            },
+            rows=12,
+        )
+    else:
+        st.caption("No outliers.")
+
+
+def _series_tab(result: AnalysisResult) -> None:
+    df = result.analysis_df
+    detail = "primary_codec" in df and (df["primary_codec"] != "Unknown").any()
+    f1, f2, f3, f4 = st.columns([3, 2, 2, 1.2], vertical_alignment="bottom")
+    search = f1.text_input(
+        "Search",
+        placeholder="Search series",
+        icon=":material/search:",
+        key="tbl_search",
+        label_visibility="collapsed",
     )
-    with tab1:
-        _table_tab(analysis_df)
-    with tab2:
-        _charts_tab(analysis_df, metric)
-    with tab3:
-        _episodes_tab(analysis_df, episodefile_df)
-    with tab4:
-        _outliers_tab(analysis_df, stats)
-
-
-def _has_detail(df: pd.DataFrame) -> bool:
-    """False for fast-mode results, which carry no quality/codec/runtime."""
-    for col in ("primary_codec", "primary_quality"):
-        if col in df and (df[col] != "Unknown").any():
-            return True
-    return False
-
-
-def _table_tab(analysis_df: pd.DataFrame) -> None:
-    st.subheader("Series Analysis Table")
-    detail = _has_detail(analysis_df)
-    fcol1, fcol2, fcol3, fcol4 = st.columns([3, 2, 2, 1])
-    with fcol1:
-        search_term = st.text_input(
-            "🔍 Search title",
-            placeholder="Type to filter...",
-            key="tbl_search",
+    qualities = codecs = None
+    if detail:
+        q_opts = sorted(df["primary_quality"].unique())
+        c_opts = codec_order(list(df["primary_codec"].unique()))
+        qualities = f2.multiselect(
+            "Quality",
+            q_opts,
+            placeholder="Quality: all",
+            key="tbl_quality",
             label_visibility="collapsed",
         )
-    sel_qualities = sel_codecs = None
-    if detail:
-        with fcol2:
-            qualities = sorted(analysis_df["primary_quality"].unique().tolist())
-            sel_qualities = st.multiselect(
-                "Quality", qualities, default=qualities, key="tbl_quality"
-            )
-        if "primary_codec" in analysis_df:
-            with fcol3:
-                codecs = sorted(analysis_df["primary_codec"].unique().tolist())
-                sel_codecs = st.multiselect("Codec", codecs, default=codecs, key="tbl_codec")
-    with fcol4:
-        only_outliers = st.checkbox("Outliers only", value=False, key="tbl_outliers")
+        codecs = f3.multiselect(
+            "Codec",
+            c_opts,
+            placeholder="Codec: all",
+            key="tbl_codec",
+            label_visibility="collapsed",
+        )
+    only_outliers = f4.toggle("Outliers only", key="tbl_outliers")
 
-    filtered = analysis_df.copy()
-    if search_term:
-        filtered = filtered[filtered["title"].str.contains(search_term, case=False, na=False)]
-    if sel_qualities is not None:
-        filtered = filtered[filtered["primary_quality"].isin(sel_qualities)]
-    if sel_codecs is not None:
-        filtered = filtered[filtered["primary_codec"].isin(sel_codecs)]
+    view = df
+    if search:
+        view = view[view["title"].str.contains(search, case=False, na=False)]
+    if qualities:
+        view = view[view["primary_quality"].isin(qualities)]
+    if codecs:
+        view = view[view["primary_codec"].isin(codecs)]
     if only_outliers:
-        filtered = filtered[filtered["is_outlier"]]
+        view = view[view["is_outlier"]]
+    view = view.sort_values("z_score", ascending=False)
 
+    st.caption(f"Showing {len(view):,} of {len(df):,} series · sorted by z-score")
     columns = {
-        "title": "Series Title",
+        "title": "Series",
         "primary_quality": "Quality",
         "primary_codec": "Codec",
         "episode_count": "Episodes",
-        "total_size_gb": "Total Size (GB)",
-        "avg_size_mb": "Avg Size (MB)",
+        "total_size_gb": "Size (GB)",
+        "avg_size_mb": "Avg MB",
         "mb_per_min": "MB/min",
-        "z_score": "Z-Score",
+        "z_score": "Z",
         "is_outlier": "Outlier",
     }
     if not detail:
         for col in ("primary_quality", "primary_codec", "mb_per_min"):
             columns.pop(col)
-    columns = {k: v for k, v in columns.items() if k in filtered}
-
-    display_df = filtered[list(columns)].copy()
-    for col in ("total_size_gb", "avg_size_mb", "mb_per_min", "z_score"):
-        if col in display_df:
-            display_df[col] = display_df[col].round(2)
-    display_df = display_df.rename(columns=columns)
-    st.caption(f"Showing {len(display_df)} of {len(analysis_df)} series")
-    st.dataframe(display_df.sort_values("Z-Score", ascending=False), height=400)
-
-
-def _breakdown(analysis_df: pd.DataFrame, column: str, label: str) -> None:
-    stats = (
-        analysis_df.groupby(column)
-        .agg(series_count=("title", "count"), total_size_gb=("total_size_gb", "sum"))
-        .reset_index()
-        .sort_values("total_size_gb", ascending=False)
+    columns = {k: v for k, v in columns.items() if k in view}
+    out = view[list(columns)].rename(columns=columns)
+    for col in ("Size (GB)", "Avg MB", "MB/min"):
+        if col in out:
+            out[col] = out[col].round(1)
+    out["Z"] = out["Z"].round(2)
+    st.dataframe(
+        out,
+        hide_index=True,
+        height=460,
+        row_height=32,
+        column_config={"Outlier": st.column_config.CheckboxColumn("Outlier", disabled=True)},
     )
-    qc1, qc2 = st.columns(2)
-    with qc1:
-        fig_pie = px.pie(
-            stats,
-            names=column,
-            values="total_size_gb",
-            title=f"Storage by {label.lower()}",
-            color_discrete_sequence=px.colors.qualitative.Set2,
+
+
+def _charts_tab(result: AnalysisResult) -> None:
+    df = result.analysis_df
+    metric = result.stats.get("metric", METRIC_PER_EPISODE)
+    left, right = st.columns([3, 2])
+    with left:
+        st.subheader(f"Top series by {METRIC_LABELS[metric]}", anchor=False)
+        top = df.nlargest(20, metric).iloc[::-1]
+        fig = go.Figure()
+        for flag, name, color in ((True, "Outlier", NEGATIVE), (False, "Normal", ACCENT)):
+            part = top[top["is_outlier"] == flag]
+            fig.add_trace(
+                go.Bar(
+                    y=part["title"],
+                    x=part[metric],
+                    orientation="h",
+                    name=name,
+                    marker_color=color,
+                    hovertemplate=f"%{{y}}: %{{x:.1f}} {METRIC_UNITS[metric]}<extra></extra>",
+                )
+            )
+        fig.update_layout(
+            height=560,
+            margin=dict(l=0, r=0, t=8, b=0),
+            legend=dict(orientation="h", y=1.02, x=0),
+            yaxis=dict(categoryorder="array", categoryarray=list(top["title"])),
         )
-        fig_pie.update_traces(textinfo="percent+label")
-        st.plotly_chart(fig_pie)
-    with qc2:
-        fig_bar = px.bar(
-            stats,
-            x=column,
-            y="series_count",
-            title=f"Series count by {label.lower()}",
-            text="series_count",
-            color=column,
-            color_discrete_sequence=px.colors.qualitative.Set2,
+        st.plotly_chart(fig, config={"displayModeBar": False})
+    with right:
+        st.subheader("Storage by codec", anchor=False)
+        if "primary_codec" not in df or (df["primary_codec"] == "Unknown").all():
+            st.caption("Codec data needs a full analysis.")
+            return
+        by_codec = (
+            df.groupby("primary_codec")
+            .agg(series=("title", "count"), gb=("total_size_gb", "sum"))
+            .reset_index()
         )
-        fig_bar.update_traces(textposition="outside")
-        fig_bar.update_layout(showlegend=False, xaxis_title="", yaxis_title="Series")
-        st.plotly_chart(fig_bar)
-
-
-def _charts_tab(analysis_df: pd.DataFrame, metric: str) -> None:
-    unit = METRIC_UNITS[metric]
-    st.subheader(f"Top 20 Series by {METRIC_LABELS[metric]}")
-    top20 = analysis_df.nlargest(20, metric)
-    colors = ["#e74c3c" if o else "#3498db" for o in top20["is_outlier"]]
-    fig = go.Figure(
-        go.Bar(
-            y=top20["title"],
-            x=top20[metric],
-            orientation="h",
-            marker=dict(color=colors),
-            text=top20[metric].round(1),
-            textposition="outside",
+        by_codec = by_codec.set_index("primary_codec").loc[
+            codec_order(list(by_codec["primary_codec"]))
+        ]
+        by_codec = by_codec.reset_index()
+        share_bar(by_codec, "primary_codec", "gb")
+        total = by_codec["gb"].sum() or 1
+        table(
+            pd.DataFrame(
+                {
+                    "Codec": by_codec["primary_codec"],
+                    "Series": by_codec["series"],
+                    "TB": (by_codec["gb"] / 1024).round(2),
+                    "%": (by_codec["gb"] / total * 100).round(0).astype(int),
+                }
+            )
         )
-    )
-    fig.update_layout(
-        xaxis_title=f"{METRIC_LABELS[metric]} ({unit})",
-        height=600,
-        yaxis={"categoryorder": "total ascending"},
-    )
-    st.plotly_chart(fig)
 
-    if not _has_detail(analysis_df):
-        st.info("Codec and quality breakdowns need a full analysis.")
+
+def _episodes_tab(result: AnalysisResult) -> None:
+    files = result.episodefile_df
+    df = result.analysis_df
+    if files is None or len(files) == 0:
+        st.info("Per-episode detail is only available right after a full analysis.")
         return
-    if "primary_codec" in analysis_df:
-        st.subheader("Codec Breakdown")
-        _breakdown(analysis_df, "primary_codec", "Codec")
-    st.subheader("Quality Breakdown")
-    _breakdown(analysis_df, "primary_quality", "Quality")
-
-
-def _episodes_tab(analysis_df: pd.DataFrame, episodefile_df: Optional[pd.DataFrame]) -> None:
-    st.subheader("Episode-level Breakdown")
-    if episodefile_df is None or len(episodefile_df) == 0:
-        st.info(
-            "Episode breakdown is only available for the current full analysis. "
-            "Run a new full analysis to see this data."
-        )
-        return
-
-    search_ep = st.text_input("Search series", key="ep_search")
-    series_options = sorted(analysis_df["title"].tolist())
-    if search_ep:
-        series_options = [s for s in series_options if search_ep.lower() in s.lower()]
-    if not series_options:
-        st.info("No series match your search.")
-        return
-
-    selected_title = st.selectbox("Select a series", series_options, key="ep_series")
-    selected_row = analysis_df[analysis_df["title"] == selected_title]
-    if len(selected_row) == 0:
-        return
-    series_id = int(selected_row.iloc[0]["series_id"])
-    eps = episodefile_df[episodefile_df["series_id"] == series_id].copy()
+    titles = sorted(df["title"].tolist())
+    title = st.selectbox("Series", titles, key="ep_series")
+    series_id = int(df.loc[df["title"] == title, "series_id"].iloc[0])
+    eps = files[files["series_id"] == series_id].copy()
     if len(eps) == 0:
-        st.info("No episode files found for this series.")
+        st.info("No episode files for this series.")
         return
-
-    eps["size_mb"] = (eps["size_bytes"] / (1024**2)).round(2)
-    if "runtime_minutes" in eps:
-        eps["mb_per_min"] = (eps["size_mb"] / eps["runtime_minutes"]).round(1)
+    eps["size_mb"] = eps["size_bytes"] / 1024**2
+    eps["mb_per_min"] = eps["size_mb"] / eps["runtime_minutes"]
     eps = eps.sort_values("size_mb", ascending=False)
 
-    avg_mb = eps["size_mb"].mean()
-    ec1, ec2, ec3 = st.columns(3)
-    with ec1:
-        st.metric("Episodes", len(eps))
-    with ec2:
-        st.metric("Avg Size", f"{avg_mb:.2f} MB")
-    with ec3:
-        st.metric("Total Size", f"{eps['size_mb'].sum() / 1024:.2f} GB")
+    m1, m2, m3, _ = st.columns([1, 1, 1, 3])
+    m1.metric("Episodes", len(eps))
+    m2.metric("Avg size", f"{eps['size_mb'].mean():,.0f} MB")
+    m3.metric("Total", fmt_size(eps["size_mb"].sum() / 1024))
 
-    fig_ep = go.Figure(
-        go.Bar(
-            x=eps["relative_path"].apply(lambda p: p.split("/")[-1] if p else "Unknown"),
-            y=eps["size_mb"],
-            marker_color=["#e74c3c" if s > avg_mb * 1.5 else "#3498db" for s in eps["size_mb"]],
-        )
+    out = pd.DataFrame(
+        {
+            "File": eps["relative_path"].map(lambda p: p.split("/")[-1] if p else "—"),
+            "Season": eps["season_number"],
+            "Quality": eps["quality"],
+            "Codec": eps["video_codec"],
+            "Min": eps["runtime_minutes"].round(0),
+            "Size (MB)": eps["size_mb"].round(0),
+            "MB/min": eps["mb_per_min"].round(1),
+        }
     )
-    fig_ep.add_hline(
-        y=avg_mb, line_dash="dash", line_color="orange", annotation_text=f"Avg: {avg_mb:.0f} MB"
-    )
-    fig_ep.update_layout(
-        xaxis_title="Episode", yaxis_title="Size (MB)", height=400, xaxis_tickangle=-45
-    )
-    st.plotly_chart(fig_ep)
-
-    columns = {
-        "relative_path": "File",
-        "season_number": "Season",
-        "quality": "Quality",
-        "video_codec": "Codec",
-        "runtime_minutes": "Minutes",
-        "size_mb": "Size (MB)",
-        "mb_per_min": "MB/min",
-    }
-    columns = {k: v for k, v in columns.items() if k in eps}
-    disp_eps = eps[list(columns)].rename(columns=columns)
-    if "Minutes" in disp_eps:
-        disp_eps["Minutes"] = disp_eps["Minutes"].round(0)
-    st.dataframe(disp_eps, height=300)
-
-
-def _outliers_tab(analysis_df: pd.DataFrame, stats: Dict) -> None:
-    metric = stats.get("metric", METRIC_PER_EPISODE)
-    unit = METRIC_UNITS[metric]
-    df = analysis_df.join(estimate_savings(analysis_df))
-
-    st.subheader("Outlier Series")
-    outliers = df[df["is_outlier"]].sort_values("potential_savings_gb", ascending=False)
-    if len(outliers) == 0:
-        st.success("✅ No outliers detected!")
-    else:
-        st.warning(
-            f"Found **{len(outliers)}** series with unusually large files  ·  "
-            f"Potential saving if re-encoded: **{outliers['potential_savings_gb'].sum():.1f} GB**"
-        )
-        mean_value = stats.get("mean", 0) or 1
-        for _, row in outliers.iterrows():
-            _outlier_card(row, metric, unit, mean_value)
-
-    _reencode_candidates(df)
-
-
-def _outlier_card(row: pd.Series, metric: str, unit: str, mean_value: float) -> None:
-    saving = row["potential_savings_gb"]
-    header = f"{row['title']}  ·  {row[metric]:.1f} {unit}" + (
-        f"  ·  💾 ~{saving:.1f} GB saving" if saving >= 0.1 else ""
-    )
-    codec = row.get("primary_codec", "Unknown")
-    with st.expander(header):
-        c1, c2 = st.columns(2)
-        with c1:
-            st.write(f"**Episodes:** {row['episode_count']}")
-            st.write(f"**Total size:** {row['total_size_gb']:.2f} GB")
-            st.write(f"**Quality:** {row.get('primary_quality', 'Unknown')}")
-            st.write(f"**Codec:** {codec}")
-        with c2:
-            st.write(f"**Avg size:** {row['avg_size_mb']:.0f} MB/ep")
-            if pd.notna(row.get("mb_per_min")):
-                st.write(f"**Per minute:** {row['mb_per_min']:.1f} MB/min")
-            st.write(f"**Z-Score:** {row['z_score']:.2f}")
-
-        lines = [
-            f"- Uses **{row[metric] / mean_value:.1f}×** the library average "
-            f"({mean_value:.1f} {unit})"
-        ]
-        target = row.get("target_mb_per_min")
-        if codec in EFFICIENT_CODECS:
-            lines.append(
-                f"- Already {codec}: the size comes from a high bitrate (e.g. a Bluray "
-                "source), not an old codec. Shrinking it would mean lowering quality"
-            )
-        elif pd.notna(target) and target > 0:
-            lines.append(
-                f"- Re-encoded to HEVC, estimated at **{target:.1f} MB/min** "
-                f"({row['target_basis']})"
-            )
-            if saving >= 0.1:
-                lines.append(f"- That would free **~{saving:.1f} GB**")
-        else:
-            lines.append(f"- No re-encode estimate: {row['target_basis']}")
-        st.markdown("\n".join(lines))
-
-
-def _reencode_candidates(df: pd.DataFrame) -> None:
-    st.markdown("---")
-    st.subheader("🎯 Re-encode candidates")
-    candidates = df[df["potential_savings_gb"] >= 1].sort_values(
-        "potential_savings_gb", ascending=False
-    )
-    if len(candidates) == 0:
-        reason = df["target_basis"].iloc[0] if len(df) else ""
-        st.info(
-            "No series in an older codec would free at least 1 GB by re-encoding to HEVC."
-            + (f" ({reason})" if "full analysis" in reason else "")
-        )
-        return
-    total = candidates["potential_savings_gb"].sum()
-    st.markdown(
-        f"Across the whole library (not only outliers), **{len(candidates)}** series in "
-        f"H.264 or older codecs could free about **{total:.0f} GB** if re-encoded to HEVC."
-    )
-    st.caption(
-        "Conservative estimate: each series is assumed to end up as large as the upper "
-        "quartile of your own HEVC/AV1 series at the same resolution, and never below half "
-        "its current size. Series already in HEVC/AV1 are not counted."
-    )
-    columns = {
-        "title": "Series",
-        "primary_codec": "Codec",
-        "primary_quality": "Quality",
-        "total_size_gb": "Size (GB)",
-        "mb_per_min": "MB/min",
-        "target_mb_per_min": "Reference MB/min",
-        "potential_savings_gb": "Potential saving (GB)",
-        "target_basis": "Reference",
-    }
-    columns = {k: v for k, v in columns.items() if k in candidates}
-    table = candidates[list(columns)].rename(columns=columns)
-    for col in ("Size (GB)", "MB/min", "Reference MB/min", "Potential saving (GB)"):
-        if col in table:
-            table[col] = table[col].round(1)
-    st.dataframe(table.head(50), height=400)
-    st.download_button(
-        "📥 Download candidates CSV",
-        table.to_csv(index=False).encode("utf-8"),
-        "reencode_candidates.csv",
-        "text/csv",
-    )
+    st.dataframe(out, hide_index=True, height=420, row_height=32)

@@ -15,6 +15,20 @@ DAYS_PER_MONTH = 365.25 / 12
 
 
 @dataclass
+class Runway:
+    """When free space runs out: best estimate plus the likely range (trend ± 2σ)."""
+
+    date: pd.Timestamp
+    earliest: pd.Timestamp
+    latest: pd.Timestamp
+    days: float
+
+    @property
+    def months(self) -> float:
+        return self.days / DAYS_PER_MONTH
+
+
+@dataclass
 class StorageTrend:
     start: pd.Timestamp
     slope_gb_per_day: float
@@ -22,6 +36,7 @@ class StorageTrend:
     residual_std_gb: float
     last_date: pd.Timestamp
     last_value_gb: float
+    r_squared: float = float("nan")
 
     @property
     def gb_per_month(self) -> float:
@@ -48,6 +63,24 @@ class StorageTrend:
             return None
         return self.last_date + pd.Timedelta(days=free_gb / self.slope_gb_per_day)
 
+    def runway(self, free_gb: float) -> Optional[Runway]:
+        """
+        Time until `free_gb` (measured at the last analysis) runs out, with a likely
+        range: the ±2σ band around the trend reaching capacity earlier or later.
+        None if storage is not growing.
+        """
+        if self.slope_gb_per_day <= 0:
+            return None
+        band = 2 * self.residual_std_gb
+        days = free_gb / self.slope_gb_per_day
+
+        def at(gb: float) -> pd.Timestamp:
+            return self.last_date + pd.Timedelta(days=max(gb, 0.0) / self.slope_gb_per_day)
+
+        return Runway(
+            date=at(free_gb), earliest=at(free_gb - band), latest=at(free_gb + band), days=days
+        )
+
 
 def fit_storage_trend(dates: Sequence, sizes_gb: Sequence[float]) -> Optional[StorageTrend]:
     """
@@ -68,6 +101,8 @@ def fit_storage_trend(dates: Sequence, sizes_gb: Sequence[float]) -> Optional[St
     residuals = y - (intercept + slope * days)
     dof = len(y) - 2
     residual_std = float(np.sqrt((residuals**2).sum() / dof)) if dof > 0 else 0.0
+    total_ss = float(((y - y.mean()) ** 2).sum())
+    r_squared = 1 - float((residuals**2).sum()) / total_ss if total_ss > 0 else float("nan")
 
     return StorageTrend(
         start=start,
@@ -76,4 +111,5 @@ def fit_storage_trend(dates: Sequence, sizes_gb: Sequence[float]) -> Optional[St
         residual_std_gb=residual_std,
         last_date=df["date"].iloc[-1],
         last_value_gb=float(y[-1]),
+        r_squared=r_squared,
     )

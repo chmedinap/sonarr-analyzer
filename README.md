@@ -11,6 +11,7 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 
 ## 📋 Table of Contents
 
+- [What's New in v0.6](#-whats-new-in-v06-unreleased)
 - [What's New in v0.5](#-whats-new-in-v05-unreleased)
 - [What's New in v0.4](#-whats-new-in-v04)
 - [Prerequisites](#-prerequisites)
@@ -40,6 +41,12 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 
 ---
 
+## 🆕 What's New in v0.6 (unreleased)
+
+- **🖥️ Redesigned interface** — Denser "console" layout with no emoji: grouped navigation, an instance selector in the sidebar, a dashboard led by **disk runway** and **recoverable space**, savings-first analysis results, a forecast-first history page, and table-based instances, scheduler and users pages with dialogs. Light and dark themes follow your system (or Streamlit's settings menu)
+- **📅 Runway with re-encoding** — How many months re-encoding the candidates would add before the disks fill up
+- **🧾 More context per analysis** — Source (scheduled or manual, and by whom), duration, and the result of the last connection test per instance
+
 ## 🆕 What's New in v0.5 (unreleased)
 
 - **⏰ Background scheduler** — Scheduled analyses run in a dedicated process, even when nobody has the app open. Failures are shown on the Scheduler page and no longer retry on every click
@@ -55,7 +62,7 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 - **🔮 Better forecast** — Trend computed on real dates (GB/month), with a likely-range band and an estimate of when a given capacity fills up
 - **📦 Updated dependencies** — Python 3.12, Streamlit 1.65, pandas 3, Plotly 7; no known vulnerabilities at release (the v0.4 pins had 43)
 
-> ⚠️ **Upgrading:** back up `/app/data` first. Former read-only users are **disabled** during the upgrade; re-enable them from 👥 User Management if they should keep access.
+> ⚠️ **Upgrading:** back up `/app/data` first. Former read-only users are **disabled** during the upgrade; re-enable them from **Users** if they should keep access.
 
 ## 🆕 What's New in v0.4
 
@@ -144,7 +151,7 @@ volumes:
    - Click "Create Account"
 4. **Login** with your new credentials
 5. **Configure Sonarr:**
-   - Go to "🔑 Configuration" in the sidebar
+   - Go to **Settings → Instances** in the sidebar
    - Add your first Sonarr instance (URL + API Key)
    - Give it a name (e.g., `home`, `remote`)
 6. **Activate the instance** and run your first analysis
@@ -173,7 +180,7 @@ There is a single user type. Every user can run analyses, configure Sonarr insta
 
 ## 👥 User Management
 
-1. Go to "👥 User Management" in the sidebar
+1. Go to **Settings → Users** in the sidebar
 2. Create users with a username and password
 3. View all users (created date, last login, active status)
 4. Disable / enable or delete users (you cannot disable or delete yourself, nor the last active user)
@@ -190,16 +197,15 @@ Each user can add and manage multiple Sonarr instances independently.
 
 ### Adding an Instance
 
-1. Go to "🔑 Configuration"
-2. Under **Add / Update Instance**, enter:
-   - **Instance name** (e.g., `home`, `4k`, `remote`)
-   - **Sonarr URL**
-   - **API Key**
-3. Click **Save Instance**
+1. Go to **Settings → Instances**
+2. Under **Add instance**, enter a **Name** (e.g., `home`, `4k`, `anime`), the **Sonarr URL** and the **API key**
+3. Click **Test connection**, then **Save instance**
+
+Each instance row shows its URL, the last 4 characters of the API key, the result of the last connection test and the date of its last analysis, with **Set active**, **Test**, edit and delete actions.
 
 ### Switching Instances
 
-- Use the **Active Instance** selector at the top of the Configuration page
+- Use the **Instance** selector at the top of the sidebar; it applies to every page
 - All analyses, history, and schedules are stored separately per instance
 
 ### Deleting an Instance
@@ -230,33 +236,42 @@ Any user can point the app at any URL, so the server will make requests on their
 
 ## 📊 Running Your First Analysis
 
-1. **Login** and ensure an instance is active (see Configuration)
-2. **Go to "🔍 Analysis"** in the sidebar
+1. **Login** and pick an instance in the sidebar (see Instances)
+2. **Go to Library → Analysis**
 3. **Choose a mode:**
    - **Full** — fetches every episode file: codec, runtime, MB/minute, re-encode estimates and per-episode detail
    - **Fast** — reads only the series list (one request): totals and MB/episode. Good for frequent schedules that just track growth
-4. **Configure options** (optional): outlier metric (auto / MB per minute / MB per episode), Z-Score threshold, absolute threshold, parallel requests, timeout, "Save to history"
-5. **Click "🚀 Run Analysis"**
+4. **Options** (optional, in the *Options* popover): outlier metric (auto / MB per minute / MB per episode), Z-Score threshold, absolute threshold, parallel requests, timeout, "Save to history"
+5. **Click Run analysis.** Progress is shown live; when done, one line summarises the run (series, files, duration, saved or not)
 6. **Explore results across 4 tabs:**
-   - **Table** — All series with quality, codec, size, MB/minute and Z-Score
-   - **Charts** — Top series by the outlier metric, codec and quality breakdowns
-   - **Episode Breakdown** — Per-episode files with codec, runtime and MB/minute (full mode)
-   - **Outliers & Savings** — Outlier series and the **🎯 re-encode candidates** list (downloadable as CSV)
+   - **Savings & outliers** (default) — recoverable space, how much of it comes from outliers, how many months it adds to the disk runway, the **re-encode candidates** (downloadable as CSV) and every outlier with *why* it is large (old codec vs. high bitrate)
+   - **Series** — all series with quality, codec, size, MB/minute and Z-Score, with search and filters
+   - **Charts** — top series by the outlier metric and storage share by codec
+   - **Episodes** — per-episode files with codec, runtime and MB/minute (right after a full analysis)
+
+Without a fresh run, the page shows the latest saved analysis.
+
+### Dashboard
+
+**Library → Dashboard** gathers the essentials from saved history: series, episodes, storage, free disk, **runway** (when the library disks fill up at the current growth), **recoverable** space by re-encoding and outliers, each with the change since the previous analysis; the top re-encode candidates, outliers and changes; a small forecast; and the state of your schedules.
 
 ---
 
 ## 📈 Using Historical Data
 
-Navigate to "📈 Historical Data" in the sidebar. Five tabs are available:
+Go to **Library → History & forecast**. Five tabs are available:
+
+### Forecast (default)
+When the library disks fill up (with a likely range), growth per month with the fit's R², free space now, and the date **with re-encoding**. The chart shows history, trend, likely range and capacity; enter a **custom capacity** to override Sonarr's disk data.
 
 ### All Analyses
-Overview table of every saved analysis with storage evolution and average-size trend charts.
+Every saved analysis: date, mode, series, episodes, storage and its change, outliers and source (scheduled, or manual with the user). *Manage history* deletes one analysis, cleans up old ones or exports everything as CSV.
 
-### Compare Dates
-Select two past dates to compare. See new/removed series, storage delta, and a top-changers chart. Download as CSV.
+### Compare
+Pick two analyses to see new, removed and grown series and the net storage change. Download as CSV.
 
-### Trends
-Select a series and view its total size, episode count, and average size over time.
+### Series Trends
+Total size, episode count and average size of one series over time.
 
 ### Codec & Quality
 Storage by codec (HEVC, H.264, AV1…) or by quality over time. Codec data is recorded by full analyses from v0.5 on; fast analyses are skipped.
@@ -272,16 +287,16 @@ Scheduled analyses run in the background. The Docker image starts a dedicated sc
 
 ### Configuring a Schedule
 
-1. Go to "⏰ Scheduler" in the sidebar
-2. Select a frequency: every **1 h**, **6 h**, **12 h**, **1 d**, **2 d**, **3 d** or **7 d**
-3. Click **Save Schedule**
-4. The next run time is displayed; the scheduler checks for due schedules every minute
+1. Go to **Automation → Scheduler**
+2. Under **Add schedule**, pick the instance, a frequency (**1 h**, **6 h**, **12 h**, **1 d**, **2 d**, **3 d** or **7 d**) and a mode (full or fast)
+3. Click **Add**
+4. Each schedule is a card: change its frequency or mode in place (saved immediately), **Run now**, **Pause** / **Resume**, or delete it. The scheduler checks for due schedules every minute
 
 ### Notes
 
 - Each instance has its own schedule
 - Results are saved to history automatically
-- The Scheduler page shows the last run, its result (and error, if it failed), and lets you pause, resume or run a schedule now
+- Each card shows the next run and the last run with its result and duration (and the error, if it failed)
 - A failed run waits for the next period instead of retrying immediately
 
 ---
@@ -452,8 +467,8 @@ docker pull martitoci/sonarr-analyzer:v0.4.0
 ### Cannot Login
 
 - Verify credentials (case-sensitive)
-- "Too many failed attempts": the account is locked for 5 minutes, or another user can reset its password from 👥 User Management
-- "User account is disabled": another user can re-enable it from 👥 User Management (read-only users from v0.4 are disabled on upgrade)
+- "Too many failed attempts": the account is locked for 5 minutes, or another user can reset its password from **Users**
+- "User account is disabled": another user can re-enable it from **Users** (read-only users from v0.4 are disabled on upgrade)
 - Check logs: `docker logs sonarr-analyzer`
 - To reset all user accounts (tokens and history preserved):
   ```bash
