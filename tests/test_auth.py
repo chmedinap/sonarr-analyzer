@@ -1,91 +1,69 @@
 """
 Unit tests for authentication module.
-Tests user creation, login, password hashing, and role management.
+Tests user creation, login, password hashing, activation and deletion.
 """
 
 import os
+import sqlite3
 import sys
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from auth import UserManager  # noqa: E402
+from sonarr_analyzer.auth import MAX_FAILED_ATTEMPTS, UserManager  # noqa: E402
 
 
 class TestUserManager(unittest.TestCase):
     """Test cases for UserManager class."""
 
     def setUp(self):
-        """Set up test database before each test."""
         self.test_db = "test_users_temp.db"
         self.manager = UserManager(self.test_db)
 
     def tearDown(self):
-        """Clean up test database after each test."""
-        if os.path.exists(self.test_db):
-            os.remove(self.test_db)
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(self.test_db + suffix):
+                os.remove(self.test_db + suffix)
 
-    def test_create_admin_user(self):
-        """Test creating an admin user."""
-        success, msg = self.manager.create_user("admin", "admin12345", "admin")
+    def test_create_user(self):
+        success, msg = self.manager.create_user("admin", "admin12345")
         self.assertTrue(success)
         self.assertIn("created successfully", msg)
 
-        # Verify user was created
         user = self.manager.get_user_by_username("admin")
         self.assertIsNotNone(user)
         self.assertEqual(user["username"], "admin")
-        self.assertEqual(user["role"], "admin")
-
-    def test_create_readonly_user(self):
-        """Test creating a read-only user."""
-        success, msg = self.manager.create_user("viewer", "viewer123", "readonly")
-        self.assertTrue(success)
-
-        user = self.manager.get_user_by_username("viewer")
-        self.assertIsNotNone(user)
-        self.assertEqual(user["role"], "readonly")
+        self.assertTrue(user["is_active"])
+        self.assertNotIn("role", user)
 
     def test_password_too_short(self):
-        """Test that short passwords are rejected."""
-        success, msg = self.manager.create_user("test", "short", "admin")
+        success, msg = self.manager.create_user("test", "short")
         self.assertFalse(success)
         self.assertIn("at least 8 characters", msg)
 
     def test_username_too_short(self):
-        """Test that short usernames are rejected."""
-        success, msg = self.manager.create_user("ab", "password123", "admin")
+        success, msg = self.manager.create_user("ab", "password123")
         self.assertFalse(success)
         self.assertIn("at least 3 characters", msg)
 
     def test_duplicate_username(self):
-        """Test that duplicate usernames are rejected."""
-        self.manager.create_user("user1", "password123", "admin")
-        success, msg = self.manager.create_user("user1", "password456", "admin")
+        self.manager.create_user("user1", "password123")
+        success, msg = self.manager.create_user("user1", "password456")
         self.assertFalse(success)
         self.assertIn("already exists", msg)
 
-    def test_invalid_role(self):
-        """Test that invalid roles are rejected."""
-        success, msg = self.manager.create_user("test", "password123", "invalid")
-        self.assertFalse(success)
-        self.assertIn("must be", msg)
-
     def test_authenticate_correct_password(self):
-        """Test authentication with correct password."""
-        self.manager.create_user("testuser", "testpass123", "admin")
+        self.manager.create_user("testuser", "testpass123")
 
         success, user, msg = self.manager.authenticate("testuser", "testpass123")
         self.assertTrue(success)
-        self.assertIsNotNone(user)
         self.assertEqual(user["username"], "testuser")
-        self.assertEqual(user["role"], "admin")
 
     def test_authenticate_wrong_password(self):
-        """Test authentication with wrong password."""
-        self.manager.create_user("testuser", "testpass123", "admin")
+        self.manager.create_user("testuser", "testpass123")
 
         success, user, msg = self.manager.authenticate("testuser", "wrongpass")
         self.assertFalse(success)
@@ -93,131 +71,151 @@ class TestUserManager(unittest.TestCase):
         self.assertIn("Invalid", msg)
 
     def test_authenticate_nonexistent_user(self):
-        """Test authentication with nonexistent user."""
         success, user, msg = self.manager.authenticate("nouser", "password123")
         self.assertFalse(success)
         self.assertIsNone(user)
 
     def test_password_hashing(self):
-        """Test that passwords are properly hashed."""
-        import sqlite3
+        self.manager.create_user("hashtest", "mypassword")
 
-        self.manager.create_user("hashtest", "mypassword", "admin")
-
-        # Check database directly
         conn = sqlite3.connect(self.test_db)
-        cursor = conn.cursor()
-        cursor.execute("SELECT password_hash FROM users WHERE username = ?", ("hashtest",))
-        stored_hash = cursor.fetchone()[0]
+        stored_hash = conn.execute(
+            "SELECT password_hash FROM users WHERE username = ?", ("hashtest",)
+        ).fetchone()[0]
         conn.close()
 
-        # Hash should not be the plain password
         self.assertNotEqual(stored_hash, "mypassword")
-        # Should be bcrypt hash (starts with $2b$)
         self.assertTrue(stored_hash.startswith("$2b$"))
 
     def test_has_users(self):
-        """Test has_users method."""
         self.assertFalse(self.manager.has_users())
-
-        self.manager.create_user("user1", "password123", "admin")
+        self.manager.create_user("user1", "password123")
         self.assertTrue(self.manager.has_users())
 
-    def test_has_admin(self):
-        """Test has_admin method."""
-        self.assertFalse(self.manager.has_admin())
-
-        self.manager.create_user("readonly_user", "password123", "readonly")
-        self.assertFalse(self.manager.has_admin())
-
-        self.manager.create_user("admin_user", "password123", "admin")
-        self.assertTrue(self.manager.has_admin())
-
     def test_list_users(self):
-        """Test listing all users."""
-        self.manager.create_user("user1", "password123", "admin")
-        self.manager.create_user("user2", "password456", "readonly")
+        self.manager.create_user("user1", "password123")
+        self.manager.create_user("user2", "password456")
 
-        users = self.manager.list_users()
-        self.assertEqual(len(users), 2)
-
-        usernames = [u["username"] for u in users]
-        self.assertIn("user1", usernames)
-        self.assertIn("user2", usernames)
+        usernames = [u["username"] for u in self.manager.list_users()]
+        self.assertCountEqual(usernames, ["user1", "user2"])
 
     def test_get_user_by_id(self):
-        """Test getting user by ID."""
-        self.manager.create_user("testuser", "password123", "admin")
+        self.manager.create_user("testuser", "password123")
+        user_id = self.manager.get_user_by_username("testuser")["id"]
 
-        user = self.manager.get_user_by_username("testuser")
-        user_id = user["id"]
-
-        user2 = self.manager.get_user(user_id)
-        self.assertIsNotNone(user2)
-        self.assertEqual(user2["username"], "testuser")
-
-    def test_is_admin(self):
-        """Test is_admin method."""
-        self.manager.create_user("admin", "password123", "admin")
-        self.manager.create_user("viewer", "password123", "readonly")
-
-        admin_user = self.manager.get_user_by_username("admin")
-        viewer_user = self.manager.get_user_by_username("viewer")
-
-        self.assertTrue(self.manager.is_admin(admin_user["id"]))
-        self.assertFalse(self.manager.is_admin(viewer_user["id"]))
+        user = self.manager.get_user(user_id)
+        self.assertEqual(user["username"], "testuser")
 
     def test_update_password(self):
-        """Test updating user password."""
-        self.manager.create_user("testuser", "oldpass123", "admin")
-
+        self.manager.create_user("testuser", "oldpass123")
         user = self.manager.get_user_by_username("testuser")
 
-        # Update password
         success, msg = self.manager.update_password(user["id"], "newpass456")
         self.assertTrue(success)
-
-        # Old password should not work
-        success, _, _ = self.manager.authenticate("testuser", "oldpass123")
-        self.assertFalse(success)
-
-        # New password should work
-        success, _, _ = self.manager.authenticate("testuser", "newpass456")
-        self.assertTrue(success)
+        self.assertFalse(self.manager.authenticate("testuser", "oldpass123")[0])
+        self.assertTrue(self.manager.authenticate("testuser", "newpass456")[0])
 
     def test_delete_user(self):
-        """Test deleting a user."""
-        self.manager.create_user("admin", "password123", "admin")
-        self.manager.create_user("todelete", "password123", "readonly")
-
+        self.manager.create_user("keeper", "password123")
+        self.manager.create_user("todelete", "password123")
         user = self.manager.get_user_by_username("todelete")
 
         success, msg = self.manager.delete_user(user["id"])
         self.assertTrue(success)
+        self.assertIsNone(self.manager.get_user_by_username("todelete"))
 
-        # User should no longer exist
-        deleted_user = self.manager.get_user_by_username("todelete")
-        self.assertIsNone(deleted_user)
+    def test_cannot_delete_last_active_user(self):
+        self.manager.create_user("only", "password123")
+        only = self.manager.get_user_by_username("only")
 
-    def test_cannot_delete_last_admin(self):
-        """Test that last admin cannot be deleted."""
-        self.manager.create_user("admin", "password123", "admin")
-
-        admin = self.manager.get_user_by_username("admin")
-
-        success, msg = self.manager.delete_user(admin["id"])
+        success, msg = self.manager.delete_user(only["id"])
         self.assertFalse(success)
-        self.assertIn("last admin", msg)
+        self.assertIn("last active user", msg)
 
-    def test_can_delete_admin_if_others_exist(self):
-        """Test that admin can be deleted if other admins exist."""
-        self.manager.create_user("admin1", "password123", "admin")
-        self.manager.create_user("admin2", "password123", "admin")
+    def test_deactivated_user_cannot_login(self):
+        self.manager.create_user("keeper", "password123")
+        self.manager.create_user("blocked", "password123")
+        blocked = self.manager.get_user_by_username("blocked")
 
-        admin1 = self.manager.get_user_by_username("admin1")
-
-        success, msg = self.manager.delete_user(admin1["id"])
+        success, _ = self.manager.set_active(blocked["id"], False)
         self.assertTrue(success)
+        success, user, msg = self.manager.authenticate("blocked", "password123")
+        self.assertFalse(success)
+        self.assertIn("disabled", msg)
+
+        self.manager.set_active(blocked["id"], True)
+        self.assertTrue(self.manager.authenticate("blocked", "password123")[0])
+
+    def test_cannot_deactivate_last_active_user(self):
+        self.manager.create_user("only", "password123")
+        only = self.manager.get_user_by_username("only")
+
+        success, msg = self.manager.set_active(only["id"], False)
+        self.assertFalse(success)
+        self.assertTrue(self.manager.get_user(only["id"])["is_active"])
+
+    # --- Login lockout -----------------------------------------------------
+
+    def _fail(self, username, times):
+        for _ in range(times):
+            self.manager.authenticate(username, "wrong-password")
+
+    def test_lockout_after_repeated_failures(self):
+        self.manager.create_user("target", "password123")
+        self._fail("target", MAX_FAILED_ATTEMPTS)
+
+        success, _, msg = self.manager.authenticate("target", "password123")
+        self.assertFalse(success)
+        self.assertIn("Too many failed attempts", msg)
+        self.assertIsNotNone(self.manager.get_user_by_username("target")["locked_until"])
+
+    def test_lock_expires(self):
+        self.manager.create_user("target", "password123")
+        self._fail("target", MAX_FAILED_ATTEMPTS)
+        past = (datetime.now() - timedelta(seconds=1)).isoformat()
+        conn = sqlite3.connect(self.test_db)
+        conn.execute("UPDATE users SET locked_until=?", (past,))
+        conn.commit()
+        conn.close()
+
+        self.assertTrue(self.manager.authenticate("target", "password123")[0])
+
+    def test_successful_login_resets_failure_count(self):
+        self.manager.create_user("target", "password123")
+        self._fail("target", MAX_FAILED_ATTEMPTS - 1)
+        self.assertTrue(self.manager.authenticate("target", "password123")[0])
+        self._fail("target", MAX_FAILED_ATTEMPTS - 1)
+        self.assertTrue(self.manager.authenticate("target", "password123")[0])
+
+    def test_password_reset_unlocks_account(self):
+        self.manager.create_user("target", "password123")
+        self._fail("target", MAX_FAILED_ATTEMPTS)
+        user = self.manager.get_user_by_username("target")
+
+        self.manager.update_password(user["id"], "newpassword1")
+        self.assertIsNone(self.manager.get_user(user["id"])["locked_until"])
+        self.assertTrue(self.manager.authenticate("target", "newpassword1")[0])
+
+    def test_unknown_user_message_matches_wrong_password(self):
+        self.manager.create_user("target", "password123")
+        _, _, unknown = self.manager.authenticate("nobody", "password123")
+        _, _, wrong = self.manager.authenticate("target", "wrong-password")
+        self.assertEqual(unknown, wrong)
+
+    # --- Password checks ---------------------------------------------------
+
+    def test_verify_password_has_no_side_effects(self):
+        self.manager.create_user("target", "password123")
+        user = self.manager.get_user_by_username("target")
+
+        self.assertTrue(self.manager.verify_password(user["id"], "password123"))
+        self.assertFalse(self.manager.verify_password(user["id"], "nope"))
+        self.assertIsNone(self.manager.get_user(user["id"])["last_login"])
+
+    def test_password_over_72_bytes_rejected(self):
+        success, msg = self.manager.create_user("longpw", "é" * 37)  # 74 bytes
+        self.assertFalse(success)
+        self.assertIn("72 bytes", msg)
 
 
 if __name__ == "__main__":

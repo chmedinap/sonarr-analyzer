@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   sonarr-analyzer:
     image: martitoci/sonarr-analyzer:latest
@@ -53,7 +51,8 @@ services:
     # Security hardening
     security_opt:
       - no-new-privileges:true
-    read_only: false
+    # The app only writes to /app/data (volume) and /tmp (tmpfs)
+    read_only: true
     tmpfs:
       - /tmp
 

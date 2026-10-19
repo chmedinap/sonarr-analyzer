@@ -1,17 +1,17 @@
 # Sonarr Analyzer Test Suite
 
-This directory contains comprehensive unit and integration tests for Sonarr Analyzer v0.3.
+This directory contains unit, integration and UI tests for Sonarr Analyzer.
 
 ## Test Coverage
 
 ### `test_auth.py`
 Tests for user authentication and management:
-- User creation (admin and read-only roles)
+- User creation and validation
 - Password hashing with bcrypt
 - Login authentication
 - Password validation
-- User deletion
-- Role management
+- User deletion and enabling / disabling
+- Login lockout and password checks
 
 ### `test_security.py`
 Tests for token encryption and security:
@@ -30,15 +30,37 @@ Tests for historical data storage:
 - Time series generation
 - Data export to CSV
 
+### `test_migrations.py`
+Upgrades from real v0.3 / v0.4 database schemas:
+- Multi-instance token table rebuild
+- History and summary unique keys including the instance
+- Removal of the read-only role
+
+### `test_forecast.py`
+Time-based storage trend: irregular spacing, capacity estimates, edge cases.
+
+### `test_analysis.py`
+The Streamlit-free analysis pipeline: metrics, outlier detection, parallel fetching.
+
+### `test_sonarr_client.py`
+URL validation and HTTP error handling (mocked with `responses`).
+
+### `test_scheduler.py`
+Atomic schedule claiming (including concurrent claims), failure recording, background thread.
+
+### `test_app.py`
+Streamlit `AppTest` smoke tests: first run, login, every page, a full analysis against a mocked Sonarr, logout and session invalidation.
+
 ### `test_integration.py`
 Integration tests for complete workflows:
 - User creation → token storage → analysis
-- Role-based access enforcement
 - Data isolation between users
 - Security validation
 - Password change workflows
 
 ## Running Tests
+
+Tests need **Python 3.12+** (see the main README for a Docker one-liner).
 
 ### Using pytest (Recommended)
 
@@ -54,7 +76,7 @@ pytest tests/test_auth.py -v
 
 Run with coverage:
 ```bash
-pytest --cov=. --cov-report=html tests/
+pytest --cov=sonarr_analyzer --cov-report=html
 ```
 
 ### Using unittest
@@ -88,39 +110,22 @@ The tests require the following Python packages:
 - `bcrypt` - Password hashing
 - `cryptography` - Token encryption
 
-All requirements are included in `requirements.txt`.
+Test dependencies are in `requirements-dev.txt` (which includes `requirements.txt`).
 
 ## Test Database Files
 
-Tests create temporary database files that are automatically cleaned up:
-- `test_users_*.db` - User authentication databases
-- `test_tokens_*.db` - Token storage databases
-- `test_history_*.db` - Historical data databases
-- `test_master_*.key` - Master encryption keys
-
-These files are created in the project root during test execution and are automatically removed after each test.
+Every test runs from its own temporary directory (see `tests/conftest.py`), so database
+files and keys created during a test never touch the repository.
 
 ## CI/CD Integration
 
-These tests can be integrated into CI/CD pipelines:
-
-```yaml
-# Example GitHub Actions workflow
-- name: Run tests
-  run: |
-    pip install -r requirements.txt
-    pytest -v --cov=. --cov-report=xml
-```
+`.github/workflows/ci.yml` runs pre-commit (black, isort, flake8 and file hygiene) and the
+full test suite on every push and pull request, and builds the Docker image and checks that
+it starts and passes its health check.
 
 ## Expected Results
 
-All tests should pass with 100% success rate:
-- ✅ 18 tests in `test_auth.py`
-- ✅ 16 tests in `test_security.py`
-- ✅ 15 tests in `test_storage.py`
-- ✅ 11 tests in `test_integration.py`
-
-**Total: 60+ tests covering all critical functionality**
+All tests should pass. Run `pytest --collect-only -q` to list them.
 
 ## Test Philosophy
 
@@ -146,6 +151,6 @@ If you see "database is locked" errors, ensure no other processes are using the 
 ### Coverage Reports
 To generate HTML coverage reports:
 ```bash
-pytest --cov=. --cov-report=html tests/
+pytest --cov=sonarr_analyzer --cov-report=html
 # Open htmlcov/index.html in browser
 ```

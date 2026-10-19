@@ -4,7 +4,8 @@ set -e
 # Sonarr Analyzer Docker Entrypoint
 # Ensures proper permissions for bind mounts before starting the app
 
-echo "🔧 Sonarr Analyzer v0.3 - Starting up..."
+VERSION="$(python -c 'import sonarr_analyzer; print(sonarr_analyzer.__version__)' 2>/dev/null || echo unknown)"
+echo "🔧 Sonarr Analyzer v${VERSION} - Starting up..."
 
 # Data directory
 DATA_DIR="/app/data"
@@ -14,6 +15,27 @@ if [ ! -d "$DATA_DIR" ]; then
     echo "📁 Creating data directory: $DATA_DIR"
     mkdir -p "$DATA_DIR"
 fi
+
+# Run scheduled analyses in a dedicated process so they fire even when nobody has the
+# web UI open. The Streamlit app then skips its own in-process scheduler thread.
+# Usage: start_scheduler [command prefix, e.g. "gosu appuser"] -- "$@"
+start_scheduler() {
+    local prefix=()
+    while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
+    shift
+    [ "$1" = "streamlit" ] || return 0
+
+    export SONARR_ANALYZER_SCHEDULER=0
+    echo "⏰ Starting background scheduler..."
+    # The restart loop itself runs under the prefix, so nothing is left running as root
+    "${prefix[@]}" bash -c '
+        while true; do
+            python -m sonarr_analyzer.scheduler
+            echo "⚠️  Scheduler exited (code $?), restarting in 10s..."
+            sleep 10
+        done
+    ' &
+}
 
 # Check if we're running as root (UID 0)
 if [ "$(id -u)" = "0" ]; then
@@ -36,6 +58,8 @@ if [ "$(id -u)" = "0" ]; then
     echo "✅ Permissions configured"
     echo "👤 Switching to appuser (UID 1000)..."
 
+    start_scheduler gosu appuser -- "$@"
+
     # Drop privileges and run as appuser using gosu
     exec gosu appuser "$@"
 else
@@ -57,6 +81,8 @@ else
     fi
 
     echo "✅ Data directory is writable"
+
+    start_scheduler -- "$@"
 
     # Execute the main command
     exec "$@"

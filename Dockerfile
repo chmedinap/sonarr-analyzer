@@ -1,24 +1,22 @@
-# Sonarr Analyzer v0.3
+# Sonarr Analyzer
 # Multi-stage build for optimized image size
 
-FROM python:3.11-slim as builder
+ARG PYTHON_IMAGE=python:3.12-slim-trixie
+
+FROM ${PYTHON_IMAGE} AS builder
 
 # Set working directory
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements and install Python dependencies
+# Copy requirements and install Python dependencies.
+# Every dependency ships wheels for amd64 and arm64, so no compiler is needed;
+# --only-binary makes a missing wheel fail the build instead of compiling silently.
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+RUN pip install --no-cache-dir --user --only-binary=:all: -r requirements.txt
 
 
 # Production stage
-FROM python:3.11-slim
+FROM ${PYTHON_IMAGE}
 
 # Set working directory
 WORKDIR /app
@@ -73,14 +71,9 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Copy application code
 COPY app.py .
-COPY auth.py .
-COPY security.py .
-COPY storage.py .
+COPY sonarr_analyzer ./sonarr_analyzer
 
-# Copy Streamlit configuration
-# Security note: CORS and XSRF protections are disabled because this app runs
-# in a controlled Docker environment where users access it directly (not via external APIs).
-# This configuration prevents compatibility warnings while maintaining security.
+# Copy Streamlit configuration (CORS and XSRF protection stay at Streamlit's secure defaults)
 COPY .streamlit /home/appuser/.streamlit
 RUN chown -R appuser:appuser /home/appuser/.streamlit
 
@@ -90,6 +83,7 @@ RUN mkdir -p /app/data && chown -R appuser:appuser /app/data
 # Set environment variables
 ENV PATH=/home/appuser/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_SERVER_PORT=8501 \
     STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
     STREAMLIT_SERVER_HEADLESS=true \

@@ -1,3 +1,5 @@
+> **Historical note (v0.3).** This records how a past problem was fixed. File names and tools mentioned here may no longer match the current code; see the main [README](../../README.md) for current instructions.
+
 # 🔧 Bind Mount Permission Fix - Summary
 
 ## Problem

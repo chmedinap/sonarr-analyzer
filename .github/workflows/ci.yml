@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: pre-commit/action@v3.0.1
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pip check
+      - run: pytest -v --cov=sonarr_analyzer --cov-report=term-missing
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      - name: Check runtime dependencies for known vulnerabilities
+        run: pip-audit -r requirements.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t sonarr-analyzer:ci .
+      - name: Start container and wait for health check
+        run: |
+          docker run -d --name sonarr-analyzer -p 8501:8501 sonarr-analyzer:ci
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8501/_stcore/health; then
+              echo " - healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Container did not become healthy"
+          exit 1
+      - name: Check the scheduler process is running
+        run: |
+          sleep 5
+          # Match the exact argv so this checker's own command line doesn't count
+          docker exec sonarr-analyzer sh -c \
+            'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done' \
+            | grep -qx "python -m sonarr_analyzer.scheduler "
+      - name: Container logs
+        if: always()
+        run: docker logs sonarr-analyzer || true
