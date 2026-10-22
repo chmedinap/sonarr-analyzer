@@ -37,7 +37,13 @@ Upgrades from real v0.3 / v0.4 database schemas:
 - Removal of the read-only role
 
 ### `test_forecast.py`
-Time-based storage trend: irregular spacing, capacity estimates, edge cases.
+Time-based storage trend: irregular spacing, R², capacity and runway estimates (with likely range), edge cases.
+
+### `test_media.py`
+Sonarr media metadata: codec name normalisation, runtime parsing, and which disks hold the library's root folders (including Windows paths).
+
+### `test_overview.py`
+The dashboard/sidebar overview built from saved history: empty instances, disk runway, runway gained by re-encoding, fast analyses not hiding savings.
 
 ### `test_analysis.py`
 The Streamlit-free analysis pipeline: metrics, outlier detection, parallel fetching.
@@ -49,7 +55,7 @@ URL validation and HTTP error handling (mocked with `responses`).
 Atomic schedule claiming (including concurrent claims), failure recording, background thread.
 
 ### `test_app.py`
-Streamlit `AppTest` smoke tests: first run, login, every page, a full analysis against a mocked Sonarr, logout and session invalidation.
+Streamlit `AppTest` tests driven through `st.navigation`: first run, login, every page (dashboard, analysis, history, scheduler, instances, users, profile), a full analysis against a mocked Sonarr, dialogs, logout and session invalidation.
 
 ### `test_integration.py`
 Integration tests for complete workflows:
@@ -74,43 +80,30 @@ Run specific test file:
 pytest tests/test_auth.py -v
 ```
 
+Run one test class or test:
+```bash
+pytest tests/test_auth.py::TestUserManager -v
+pytest tests/test_auth.py::TestUserManager::test_create_user -v
+```
+
+Run tests matching a name:
+```bash
+pytest -k forecast -v
+```
+
 Run with coverage:
 ```bash
 pytest --cov=sonarr_analyzer --cov-report=html
 ```
 
-### Using unittest
-
-Run all tests:
-```bash
-python -m unittest discover -v
-```
-
-Run specific test file:
-```bash
-python -m unittest tests.test_auth -v
-```
-
-Run specific test class:
-```bash
-python -m unittest tests.test_auth.TestUserManager -v
-```
-
-Run specific test method:
-```bash
-python -m unittest tests.test_auth.TestUserManager.test_create_admin_user -v
-```
+Some modules use pytest fixtures (`tmp_path`, parametrize), so run the suite with pytest rather than `python -m unittest`.
 
 ## Test Requirements
 
-The tests require the following Python packages:
+Test dependencies are in `requirements-dev.txt`, which includes the runtime `requirements.txt` and adds:
 - `pytest` - Testing framework
 - `pytest-cov` - Coverage reporting
-- `pandas` - Data manipulation (for storage tests)
-- `bcrypt` - Password hashing
-- `cryptography` - Token encryption
-
-Test dependencies are in `requirements-dev.txt` (which includes `requirements.txt`).
+- `responses` - Mocked HTTP for the Sonarr client and UI tests
 
 ## Test Database Files
 
@@ -120,8 +113,9 @@ files and keys created during a test never touch the repository.
 ## CI/CD Integration
 
 `.github/workflows/ci.yml` runs pre-commit (black, isort, flake8 and file hygiene) and the
-full test suite on every push and pull request, and builds the Docker image and checks that
-it starts and passes its health check.
+full test suite with coverage on every push and pull request, audits the runtime dependencies
+with `pip-audit`, and builds the Docker image and checks that it passes its health check and
+that the background scheduler process is running.
 
 ## Expected Results
 
