@@ -1,3 +1,53 @@
 [server]
 headless = true
 port = 8501
+
+# "Dense console" theme (docs/design). Source Sans 3 / Source Code Pro are Streamlit's
+# default fonts, so no font keys are needed.
+[theme]
+baseRadius = "0.5rem"
+showWidgetBorder = true
+metricValueFontSize = "22px"
+# st.title = page title (22px/700), st.subheader = section heading (16px/600)
+headingFontSizes = ["22px", "18px", "16px", "15px", "14px", "14px"]
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+
+[theme.light]
+primaryColor = "#2b63c6"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f6f8"
+textColor = "#1f2329"
+borderColor = "#e2e5e9"
+linkColor = "#2b63c6"
+blueColor = "#2b63c6"
+blueBackgroundColor = "#e9f0fb"
+greenColor = "#12784a"
+greenBackgroundColor = "#e6f4ec"
+redColor = "#c4352a"
+redBackgroundColor = "#fbeceb"
+orangeColor = "#8f5b00"
+orangeBackgroundColor = "#fbf1de"
+grayColor = "#5f6772"
+
+[theme.light.sidebar]
+backgroundColor = "#f5f6f8"
+
+[theme.dark]
+primaryColor = "#78a8f3"
+backgroundColor = "#0f1216"
+secondaryBackgroundColor = "#161a20"
+textColor = "#e6e8eb"
+borderColor = "#2a3039"
+linkColor = "#78a8f3"
+blueColor = "#78a8f3"
+blueBackgroundColor = "#1a2840"
+greenColor = "#58c792"
+greenBackgroundColor = "#13281f"
+redColor = "#f07a6d"
+redBackgroundColor = "#2e1816"
+orangeColor = "#e3a94e"
+orangeBackgroundColor = "#2d2312"
+grayColor = "#9ba2ac"
+
+[theme.dark.sidebar]
+backgroundColor = "#161a20"

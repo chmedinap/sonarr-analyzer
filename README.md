@@ -1,24 +1,27 @@
 # 📊 Sonarr Analyzer
 
 [![Docker Hub](https://img.shields.io/docker/pulls/martitoci/sonarr-analyzer.svg)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
-[![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/v0.4.0)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
+[![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/latest)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
 [![Python Version](https://img.shields.io/badge/python-3.12-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 
-A web application built with Streamlit for analyzing and monitoring your Sonarr library. Track episode file sizes, detect outliers, compare historical analyses, forecast storage growth, and manage multiple Sonarr instances — all from a single, multi-user interface with role-based access control and encrypted credential storage.
+A web application built with Streamlit for analyzing and monitoring your Sonarr library. Track episode file sizes, detect outliers, compare historical analyses, forecast storage growth, and manage multiple Sonarr instances — all from a single, multi-user interface with per-user data isolation and encrypted credential storage.
 
 ---
 
 ## 📋 Table of Contents
 
+- [What's New in v0.6](#-whats-new-in-v06)
+- [What's New in v0.5](#-whats-new-in-v05)
 - [What's New in v0.4](#-whats-new-in-v04)
 - [Prerequisites](#-prerequisites)
 - [Quick Start](#-quick-start-with-docker)
 - [Screenshots](#-screenshots)
 - [Usage Guide](#-usage-guide)
 - [Authentication Flow](#-authentication-flow)
-- [User Roles](#-user-roles)
-- [User Management](#-user-management-admin-only)
+- [Users](#-users)
+- [User Management](#-user-management)
+- [My Profile](#-my-profile)
 - [Multi-Instance Support](#-multi-instance-support)
 - [Token Security](#-token-security)
 - [Running Your First Analysis](#-running-your-first-analysis)
@@ -32,12 +35,37 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 - [Troubleshooting](#-troubleshooting)
 - [Use Cases](#-use-cases)
 - [Building from Source](#-building-from-source)
+- [Project Layout](#-project-layout)
 - [Version History](#-version-history)
 - [Contributing](#-contributing)
 - [License](#-license)
 - [Quick Commands Reference](#-quick-commands-reference)
 
 ---
+
+## 🆕 What's New in v0.6
+
+- **🐳 v0.6.1: safer, smaller image** — The master encryption key is no longer made world-readable on container start, privileges are dropped with `setpriv` (nothing downloaded at build time), single-stage build, Streamlit 1.67 and Pillow 13 (clears new known vulnerabilities)
+- **🖥️ Redesigned interface** — Denser "console" layout with no emoji: grouped navigation, an instance selector in the sidebar, a dashboard led by **disk runway** and **recoverable space**, savings-first analysis results, a forecast-first history page, and table-based instances, scheduler and users pages with dialogs. Light and dark themes follow your system (or Streamlit's settings menu)
+- **📅 Runway with re-encoding** — How many months re-encoding the candidates would add before the disks fill up
+- **🧾 More context per analysis** — Source (scheduled or manual, and by whom), duration, and the result of the last connection test per instance
+
+## 🆕 What's New in v0.5
+
+- **⏰ Background scheduler** — Scheduled analyses run in a dedicated process, even when nobody has the app open. Failures are shown on the Scheduler page and no longer retry on every click
+- **👥 Single user type** — The read-only role is gone: every user manages their own instances, analyses and schedules. Users can be disabled and re-enabled
+- **⚡ Faster analysis** — Episode files are fetched in parallel (8 requests by default; a 660-series library went from 91 s to 13 s), plus a **fast mode** that reads only series totals in one request (~1 s)
+- **⏱️ Fairer outliers** — Outliers are measured in **MB per minute** when Sonarr reports runtimes, so long episodes are no longer flagged just for being long
+- **🎞️ Real codecs** — Codec distribution uses Sonarr's media info (HEVC, H.264, AV1…), not the quality name
+- **🎯 Re-encode candidates** — A conservative estimate of how much each H.264/older series would free if re-encoded to HEVC, based on your own HEVC/AV1 series
+- **💽 Disk space** — Free space of the disks holding the library is recorded with each analysis and used by the forecast to estimate when it runs out
+- **🔧 Upgrade fixes** — Databases from v0.3/v0.4 are migrated properly (saving multiple instances failed after upgrading from v0.3)
+- **🔒 Session fixes** — Logging out or switching instance clears the previous results; deleted or disabled users are signed out on their next action
+- **🛡️ Login protection** — Accounts lock for 5 minutes after 5 failed logins; other users can reset a password (which also unlocks the account)
+- **🔮 Better forecast** — Trend computed on real dates (GB/month), with a likely-range band and an estimate of when a given capacity fills up
+- **📦 Updated dependencies** — Python 3.12, Streamlit 1.65, pandas 3, Plotly 7; no known vulnerabilities at release (the v0.4 pins had 43)
+
+> ⚠️ **Upgrading:** back up `/app/data` first. Former read-only users are **disabled** during the upgrade; re-enable them from **Users** if they should keep access.
 
 ## 🆕 What's New in v0.4
 
@@ -104,6 +132,8 @@ volumes:
 
 ## 📸 Screenshots
 
+> These screenshots show the v0.4 interface; the v0.6 redesign looks different (see [docs/design](docs/design/README.md)).
+
 ### Dashboard & Analysis
 ![Sonarr Analyzer Dashboard](images/image1.png)
 *Main dashboard showing series analysis with file sizes, outliers, and detailed metrics*
@@ -120,60 +150,55 @@ volumes:
 
 1. **Start the container** (see Quick Start above)
 2. **Open your browser:** http://localhost:8501
-3. **Create Admin Account:**
-   - On first launch you'll see the "Create Admin Account" screen
-   - Enter username (min 3 characters) and password (min 8 characters)
-   - Click "Create Admin Account"
-4. **Login** with your new admin credentials
+3. **Create the first account:**
+   - On first launch you'll see the *Create the first account* screen
+   - Enter a username (min 3 characters) and password (min 8 characters)
+   - Click **Create account**
+4. **Sign in** with your new credentials
 5. **Configure Sonarr:**
-   - Go to "🔑 Configuration" in the sidebar
-   - Add your first Sonarr instance (URL + API Key)
+   - Go to **Settings → Instances** in the sidebar
+   - Add your first Sonarr instance (name, URL and API key)
    - Give it a name (e.g., `home`, `remote`)
-6. **Activate the instance** and run your first analysis
+6. **Pick the instance** in the sidebar's **Instance** selector and run your first analysis from **Library → Analysis**
 
 ---
 
 ## 🔐 Authentication Flow
 
-### First Run (No Admin Exists)
+### First Run (No Users Exist)
 ```
-Start App → Create Admin Screen → Create Admin → Login Screen → Dashboard
+Start App → Create the first account → Sign in → Dashboard
 ```
 
-### Subsequent Runs (Admin Exists)
+### Subsequent Runs
 ```
-Start App → Login Screen → Enter Credentials → Dashboard
+Start App → Sign in → Dashboard
 ```
 
 ---
 
-## 👤 User Roles
+## 👤 Users
 
-| Feature | Admin | Read-Only |
-|---------|-------|-----------|
-| Login | ✅ | ✅ |
-| Dashboard | ✅ | ✅ |
-| Configure Sonarr Instances | ✅ | ✅ |
-| Run Analysis | ✅ | ✅ |
-| View Current Results | ✅ | ✅ |
-| Episode Breakdown | ✅ | ✅ |
-| View Historical Data | ✅ | ✅ |
-| Storage Forecast | ✅ | ✅ |
-| Codec Distribution | ✅ | ✅ |
-| Configure Scheduler | ✅ | ❌ |
-| Change Own Password | ✅ | ✅ |
-| Create / Manage Users | ✅ | ❌ |
-| Delete Analysis Data | ✅ | ❌ |
+There is a single user type. Every user can run analyses, configure Sonarr instances and schedules, view history, and manage other users. Each user's instances, history and schedules are private to them.
 
 ---
 
-## 👥 User Management (Admin Only)
+## 👥 User Management
 
-1. Login as admin
-2. Go to "👥 User Management" in the sidebar
-3. Create users with username, password, and role (`admin` or `readonly`)
-4. View all users (created date, last login)
-5. Delete users (cannot delete yourself or the last admin)
+1. Go to **Settings → Users** in the sidebar
+2. Click **Add user** and enter a username and password
+3. View all users (created date, last login, status)
+4. Per row: **Reset password**, **Disable** / **Enable**, or delete (you cannot disable or delete yourself, nor the last active user)
+
+A disabled or deleted user is signed out on their next action. Deleting a user also removes their saved Sonarr instances and schedules, and — unless you tick *Keep their analysis history* — their history.
+
+After **5 failed logins** in a row an account is locked for **5 minutes**. Resetting its password from **Users** unlocks it immediately.
+
+---
+
+## 🙍 My Profile
+
+**Settings → My profile** lets each user change their own password (the current password is required).
 
 ---
 
@@ -183,30 +208,35 @@ Each user can add and manage multiple Sonarr instances independently.
 
 ### Adding an Instance
 
-1. Go to "🔑 Configuration"
-2. Under **Add / Update Instance**, enter:
-   - **Instance name** (e.g., `home`, `4k`, `remote`)
-   - **Sonarr URL**
-   - **API Key**
-3. Click **Save Instance**
+1. Go to **Settings → Instances**
+2. Under **Add instance**, enter a **Name** (e.g., `home`, `4k`, `anime`), the **Sonarr URL** and the **API key**
+3. Click **Test connection**, then **Save instance**
+
+Each instance row shows its URL, the last 4 characters of the API key, the result of the last connection test and the date of its last analysis, with **Set active**, **Test**, edit and delete actions.
 
 ### Switching Instances
 
-- Use the **Active Instance** selector at the top of the Configuration page
+- Use the **Instance** selector at the top of the sidebar; it applies to every page
 - All analyses, history, and schedules are stored separately per instance
 
 ### Deleting an Instance
 
-- Select the instance and click **Delete Instance**
+- Click the delete icon on the instance's row and confirm in the dialog
 - This removes the saved credentials; historical data is preserved
 
 ---
 
 ## 🔑 Token Security
 
-- Each user's Sonarr URL and API key are encrypted with **Fernet (AES-128 CBC)** before being stored in SQLite
+- Each user's Sonarr URL and API key are encrypted with **Fernet** (AES-128-CBC with an HMAC-SHA256 integrity check) before being stored in SQLite
 - A master encryption key is generated on first startup and stored in `/app/data/.master.key`
 - Tokens are decrypted in-session only — never stored in plain text
+
+> **What this protects against:** the master key lives in the same volume as `tokens.db`. Encryption protects the credentials if the database file alone leaks (e.g. a copied `tokens.db`), but **not** if someone gets the whole `/app/data` volume or its backups. Treat backups of `/app/data` as secrets.
+
+### Restricting Sonarr Hosts
+
+Any user can point the app at any URL, so the server will make requests on their behalf. On shared deployments, set `SONARR_ANALYZER_ALLOWED_HOSTS` (e.g. `sonarr,192.168.1.10:8989`) to only allow your Sonarr hosts.
 
 ### Best Practices
 
@@ -217,76 +247,91 @@ Each user can add and manage multiple Sonarr instances independently.
 
 ## 📊 Running Your First Analysis
 
-1. **Login** and ensure an instance is active (see Configuration)
-2. **Go to "🔍 Analysis"** in the sidebar
-3. **Configure options** (optional):
-   - Request timeout
-   - Z-Score threshold
-   - Absolute threshold (MB)
-   - Enable "Save to history"
-4. **Click "🚀 Run Analysis"**
-5. **Explore results across 4 tabs:**
-   - **Table** — All series with detailed metrics
-   - **Charts** — Visual representations (size distribution, top series)
-   - **Episode Breakdown** — Per-episode file detail for each series
-   - **Outliers** — Series with unusually large files
+1. **Login** and pick an instance in the sidebar (see Instances)
+2. **Go to Library → Analysis**
+3. **Choose a mode:**
+   - **Full** — fetches every episode file: codec, runtime, MB/minute, re-encode estimates and per-episode detail
+   - **Fast** — reads only the series list (one request): totals and MB/episode. Good for frequent schedules that just track growth
+4. **Options** (optional, in the *Options* popover): outlier metric (auto / MB per minute / MB per episode), Z-Score threshold, absolute threshold, parallel requests, timeout, "Save to history"
+5. **Click Run analysis.** Progress is shown live; when done, one line summarises the run (series, files, duration, saved or not)
+6. **Explore results across 4 tabs:**
+   - **Savings & outliers** (default) — recoverable space, how much of it comes from outliers, how many months it adds to the disk runway, the **re-encode candidates** (downloadable as CSV) and every outlier with *why* it is large (old codec vs. high bitrate)
+   - **Series** — all series with quality, codec, size, MB/minute and Z-Score, with search and filters
+   - **Charts** — top series by the outlier metric and storage share by codec
+   - **Episodes** — per-episode files with codec, runtime and MB/minute (right after a full analysis)
+
+Without a fresh run, the page shows the latest saved analysis.
+
+### Dashboard
+
+**Library → Dashboard** gathers the essentials from saved history: series, episodes, storage, free disk, **runway** (when the library disks fill up at the current growth), **recoverable** space by re-encoding and outliers, each with the change since the previous analysis; the top re-encode candidates, outliers and changes; a small forecast; and the state of your schedules.
 
 ---
 
 ## 📈 Using Historical Data
 
-Navigate to "📈 Historical Data" in the sidebar. Five tabs are available:
+Go to **Library → History & forecast**. Five tabs are available:
+
+### Forecast (default)
+When the library disks fill up (with a likely range), growth per month with the fit's R², free space now, and the date **with re-encoding**. The chart shows history, trend, likely range and capacity; enter a **custom capacity** to override Sonarr's disk data.
 
 ### All Analyses
-Overview table of every saved analysis with storage evolution and average-size trend charts.
+Every saved analysis: date, mode, series, episodes, storage and its change, outliers and source (scheduled, or manual with the user). *Manage history* deletes one analysis, cleans up old ones or exports everything as CSV.
 
-### Compare Dates
-Select two past dates to compare. See new/removed series, storage delta, and a top-changers chart. Download as CSV.
+### Compare
+Pick two analyses to see new, removed and grown series and the net storage change. Download as CSV.
 
-### Trends
-Select a series and view its total size, episode count, and average size over time.
+### Series Trends
+Total size, episode count and average size of one series over time.
 
-### Codec Distribution
-Stacked area chart showing storage breakdown by quality profile (codec) over time.
+### Codec & Quality
+Storage by codec (HEVC, H.264, AV1…) or by quality over time. Codec data is recorded by full analyses from v0.5 on; fast analyses are skipped.
 
-### Storage Forecast
-Linear regression projection of total library size. Estimates when you'll hit storage milestones.
+The forecast is a linear trend of library size over real time (GB/month) with a likely-range band. With disk data from Sonarr, it estimates when the free space of the library's disks runs out.
 
 ---
 
 ## ⏰ Scheduled Analysis
 
-Sonarr Analyzer supports **passive scheduling**: analyses run automatically when the app is loaded (no background process needed).
+Scheduled analyses run in the background. The Docker image starts a dedicated scheduler process next to the web UI, so schedules fire even when nobody has the app open (when running `streamlit run app.py` directly, a scheduler thread starts with the first page load instead).
 
 ### Configuring a Schedule
 
-1. Go to "⏰ Scheduler" in the sidebar
-2. Select a frequency: every **1 h**, **6 h**, **12 h**, **24 h**, **48 h**, or **168 h (weekly)**
-3. Click **Save Schedule**
-4. The next run time is displayed; the analysis triggers on the next page load after that time
+1. Go to **Automation → Scheduler**
+2. Under **Add schedule**, pick the instance, a frequency (**1 h**, **6 h**, **12 h**, **1 d**, **2 d**, **3 d** or **7 d**) and a mode (full or fast)
+3. Click **Add**
+4. Each schedule is a card: change its frequency or mode in place (saved immediately), **Run now**, **Pause** / **Resume**, or delete it. The scheduler checks for due schedules every minute
 
 ### Notes
 
 - Each instance has its own schedule
 - Results are saved to history automatically
-- The scheduler tab shows the last run time and current status
+- Each card shows the next run and the last run with its result and duration (and the error, if it failed)
+- A failed run waits for the next period instead of retrying immediately
 
 ---
 
 ## 🧪 Running Tests
 
 ```bash
-# Install dependencies
+# Install runtime + test dependencies
 pip install -r requirements-dev.txt
 
 # Run all tests
 pytest -v
 
 # Run with coverage
-pytest --cov=. --cov-report=html tests/
+pytest --cov=sonarr_analyzer --cov-report=html
 ```
 
-**Coverage includes:** Authentication, token encryption, storage operations, integration workflows, role enforcement, and schema migrations.
+Requires **Python 3.12+** (NumPy 2.5 and pandas 3 need it). To run them in the same environment as the image:
+
+```bash
+docker run --rm -v "$PWD":/src -w /src python:3.12-slim \
+  sh -c "pip install -q -r requirements-dev.txt && pytest -q"
+```
+
+**Coverage includes:** Authentication, token encryption, storage operations, schema migrations from v0.3/v0.4, the analysis pipeline, media metadata (codecs, runtimes, disks), the forecast and dashboard overview, the Sonarr client, the scheduler, and UI tests for every page (Streamlit `AppTest`). See [tests/README.md](tests/README.md).
 
 ---
 
@@ -299,7 +344,7 @@ pytest --cov=. --cov-report=html tests/
 | `users.db` | User accounts and hashed passwords | Passwords bcrypt-hashed |
 | `tokens.db` | Per-user, per-instance Sonarr credentials | ✅ Fernet encrypted |
 | `.master.key` | Master encryption key | Keep this safe! |
-| `sonarr_history.db` | Historical analyses and schedules | No |
+| `sonarr_history.db` | Historical analyses, per-series savings and schedules | No |
 
 ### Backup
 
@@ -342,8 +387,23 @@ docker run -d \
 | Episodes | Number of downloaded episode files |
 | Total Size (GB) | Combined size of all episodes |
 | Avg Size (MB) | Average file size per episode |
-| Z-Score | Statistical deviation from the mean across all series |
+| MB/min | Size per minute of runtime — fair to long episodes (full mode) |
+| Codec | Most common video codec of the series' files (HEVC, H.264, AV1…) |
+| Z-Score | Deviation of the outlier metric from the library mean |
 | Outlier | Yes if Z-Score exceeds the configured threshold (default 2.0) |
+
+### Outlier Metric
+
+By default outliers are measured in **MB per minute** when most series report runtimes, otherwise in **MB per episode**. Per minute, a 60-minute drama is compared fairly with a 22-minute sitcom: on a real 660-series library, a third of the "outliers" by MB/episode were simply long episodes.
+
+### Re-encode Estimates
+
+For each series in **H.264 or an older codec**, the estimated size after re-encoding to HEVC is the larger of:
+
+- the **upper quartile** (75th percentile) MB/minute of your own HEVC/AV1 series at the same resolution, and
+- **half the current size** (HEVC rarely saves more than ~50% at similar quality).
+
+Series already in HEVC/AV1 are not counted: if they are large, it is because of a high bitrate (e.g. a Bluray source), and shrinking them would cost quality. Treat the result as an order of magnitude, not a promise.
 
 ### Z-Score Interpretation
 
@@ -370,6 +430,11 @@ Z-Score = (Value − Mean) / Std Deviation
 | `STREAMLIT_SERVER_ADDRESS` | `0.0.0.0` | Bind address |
 | `STREAMLIT_SERVER_HEADLESS` | `true` | Headless mode |
 | `STREAMLIT_BROWSER_GATHER_USAGE_STATS` | `false` | Disable telemetry |
+| `SONARR_ANALYZER_DATA_DIR` | `data` (`/app/data` in Docker) | Where databases and the master key are stored |
+| `SONARR_ANALYZER_SCHEDULER_POLL` | `60` | Seconds between checks for due schedules |
+| `SONARR_ANALYZER_SCHEDULER` | `1` | Set to `0` to disable the in-app scheduler thread (the Docker entrypoint does this because it runs a dedicated process) |
+| `SONARR_ANALYZER_ALLOWED_HOSTS` | *(empty: any host)* | Comma-separated Sonarr hosts (`host` or `host:port`) the app may connect to |
+| `LOG_LEVEL` | `INFO` | Python logging level |
 
 ### Custom Port
 
@@ -384,23 +449,26 @@ docker run -d --name sonarr-analyzer -p 9000:8501 \
 
 ## 🐳 Docker Image Details
 
-- **Base Image:** python:3.12-slim
+- **Base Image:** python:3.12-slim-trixie
+- **Processes:** Streamlit web UI + dedicated scheduler process (restarted automatically if it exits)
+- **Read-only root filesystem:** supported (`read_only: true` with a `/tmp` tmpfs, as in `docker-compose.yml`)
 - **Architecture:** linux/amd64, linux/arm64
 - **User:** Non-root (UID 1000, appuser)
 - **Health Check:** Built-in Python-based check (no curl required)
-- **Privilege Drop:** `setpriv` (included in the Debian base image, nothing downloaded at build time)
+- **Privilege Drop:** `setpriv` (util-linux, already in the base image)
 
 ### Tags
 
 | Tag | Description |
 |-----|-------------|
-| `latest` | Latest stable release |
-| `v0.4.0` | This release |
-| `v0.3.0` | Previous release |
+| `latest` | Latest published release |
+| `vX.Y.Z` | A specific release (e.g. `v0.6.1`) |
+
+Published: `v0.6.1` (= `latest`), `v0.6.0`, and `v0.4.1` (last build of the old v0.4 code, before the v0.5 rewrite).
 
 ```bash
 docker pull martitoci/sonarr-analyzer:latest
-docker pull martitoci/sonarr-analyzer:v0.4.0
+docker pull martitoci/sonarr-analyzer:v0.6.1
 ```
 
 ---
@@ -410,6 +478,8 @@ docker pull martitoci/sonarr-analyzer:v0.4.0
 ### Cannot Login
 
 - Verify credentials (case-sensitive)
+- "Too many failed attempts": the account is locked for 5 minutes, or another user can reset its password from **Users**
+- "User account is disabled": another user can re-enable it from **Users** (read-only users from v0.4 are disabled on upgrade)
 - Check logs: `docker logs sonarr-analyzer`
 - To reset all user accounts (tokens and history preserved):
   ```bash
@@ -424,7 +494,7 @@ docker pull martitoci/sonarr-analyzer:v0.4.0
 sudo chown -R 1000:1000 /path/to/your/data
 ```
 
-The entrypoint script attempts to fix this automatically when the container runs as root. For persistent issues, switch to a named volume.
+The entrypoint script attempts to fix this automatically when the container runs as root. For persistent issues, switch to a named volume. Background: [docs/history/bind-mount-permissions.md](docs/history/bind-mount-permissions.md).
 
 ### Cannot Connect to Sonarr
 
@@ -452,7 +522,7 @@ All encrypted tokens become unrecoverable — users must re-enter their Sonarr c
 
 **Multi-Server Monitoring:** Each team member or household user manages their own Sonarr instance credentials and sees only their own history.
 
-**Proactive Planning:** Use the Storage Forecast tab to know when to add drives before you run out of space.
+**Proactive Planning:** Use the disk runway on the Dashboard and the Forecast tab in History to know when to add drives before you run out of space.
 
 ---
 
@@ -471,39 +541,43 @@ docker run -d \
   sonarr-analyzer:local
 ```
 
+### Running Without Docker
+
+```bash
+pip install -r requirements.txt   # Python 3.12+
+streamlit run app.py
+```
+
+Data goes to `./data` (override with `SONARR_ANALYZER_DATA_DIR`); scheduled analyses run in a thread inside the app.
+
+---
+
+## 🗂️ Project Layout
+
+```
+app.py                      # Streamlit shell: navigation, sidebar, sign-in gating
+sonarr_analyzer/
+  analysis.py               # Streamlit-free analysis pipeline (metrics, outliers, re-encode estimates)
+  sonarr_client.py          # Sonarr API client (URL validation, retries, parallel fetching)
+  media.py                  # Codec names, runtimes and disk usage from Sonarr media info
+  forecast.py               # Storage trend, R², disk runway
+  overview.py               # Dashboard/sidebar numbers built from saved history
+  storage.py, db.py         # History database and schema migrations
+  auth.py, security.py      # Users (bcrypt, lockout) and encrypted Sonarr credentials
+  scheduler.py              # Scheduled analyses (thread or `python -m sonarr_analyzer.scheduler`)
+  config.py                 # Environment variables
+  ui/                       # Shared components, session state and one module per page
+tests/                      # pytest suite (see tests/README.md)
+docs/design/                # UI design reference (direction C, "dense console")
+docs/history/               # Notes on past Docker issues
+.streamlit/config.toml      # Light and dark theme
+```
+
 ---
 
 ## 📝 Version History
 
-### v0.4.0 (Current)
-- ➕ Dashboard with key metrics and last-analysis comparison
-- ➕ Episode breakdown tab in analysis results
-- ➕ Storage forecast (linear regression) in historical view
-- ➕ Codec/quality distribution chart in historical view
-- ➕ Multi-instance Sonarr support (separate history per instance)
-- ➕ Passive scheduler (hourly → weekly, per instance)
-- ➕ Profile page with password change
-- 🔧 Fixed `@st.cache_data` incompatibility with progress UI
-- 🔧 Fixed `requests.Session` resource leak
-- 🔧 Fixed `rowcount` capturing wrong table in delete operations
-- 🔧 Schema migrations for existing databases (no data loss on upgrade)
-
-### v0.3.0
-- ➕ User authentication with bcrypt
-- ➕ Role-based access control (admin / read-only)
-- ➕ Per-user encrypted token storage (Fernet)
-- ➕ First-run admin creation flow
-- ➕ User management (admin only)
-- ➕ 60+ comprehensive unit tests
-
-### v0.2.0
-- ➕ Credential encryption (AES-256)
-- ➕ SQLite historical database
-- ➕ Date comparison feature
-- ➕ Trend visualizations
-
-### v0.1.0
-- Initial release: current analysis, Z-score detection, outlier identification
+See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -511,15 +585,16 @@ docker run -d \
 
 1. Fork the repository
 2. Create a feature branch
-3. Add tests for new features
-4. Run `pytest -v` and verify all pass
-5. Submit a pull request
+3. Install the dev tools: `pip install -r requirements-dev.txt && pre-commit install`
+4. Add tests for new features
+5. Run `pytest` and verify all pass (CI also runs pre-commit, `pip-audit` and a Docker smoke test)
+6. Submit a pull request
 
 ---
 
 ## 📄 License
 
-MIT License — see LICENSE file for details.
+MIT License — see [LICENSE](LICENSE) for details.
 
 ---
 

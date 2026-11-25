@@ -1,6 +1,6 @@
-# 🔧 GitHub Codespaces Build Fix
+> **Historical note (v0.3).** This records how a past problem was fixed. File names and tools mentioned here may no longer match the current code; see the main [README](../../README.md) for current instructions.
 
-> **Superseded:** the image now drops privileges with `setpriv`, which ships in the Debian base image. gosu is no longer downloaded, so this build problem cannot occur. Kept for history.
+# 🔧 GitHub Codespaces Build Fix
 
 ## Problem
 

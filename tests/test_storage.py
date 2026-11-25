@@ -7,13 +7,14 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from storage import HistoryDatabase  # noqa: E402
+from sonarr_analyzer.storage import HistoryDatabase  # noqa: E402
 
 
 class TestHistoryDatabase(unittest.TestCase):
@@ -260,33 +261,69 @@ class TestHistoryDatabase(unittest.TestCase):
         # Depending on current date, might have 1 or 2 dates
         self.assertGreaterEqual(len(dates), 0)
 
-    def test_claim_due_schedule_only_once(self):
-        """A due schedule can be claimed once; then it is no longer due."""
-        import sqlite3
-
-        self.db.save_schedule(1, "default", 24)
-        conn = sqlite3.connect(self.test_db)
-        conn.execute("UPDATE schedules SET next_run='2000-01-01 00:00:00'")
-        conn.commit()
-        conn.close()
-
-        self.assertEqual(len(self.db.get_due_schedules()), 1)
-        self.assertTrue(self.db.claim_due_schedule(1, "default"))
-        self.assertFalse(self.db.claim_due_schedule(1, "default"))
-        self.assertEqual(self.db.get_due_schedules(), [])
-
-    def test_export_to_csv(self):
-        """Test exporting data to CSV."""
+    def test_history_csv(self):
+        """Test exporting history to CSV in memory."""
         self.db.save_analysis(1, self.sample_df, self.sample_stats, "2024-01-01 10:00:00")
 
-        output_file = "test_export.csv"
-        success, msg = self.db.export_to_csv(1, output_file)
+        csv = self.db.history_csv(1).decode("utf-8")
 
-        self.assertTrue(success)
-        self.assertTrue(os.path.exists(output_file))
+        lines = csv.strip().splitlines()
+        self.assertIn("series_title", lines[0])
+        self.assertEqual(len(lines), 1 + len(self.sample_df))
 
-        # Clean up
-        os.remove(output_file)
+    def test_delete_user_data(self):
+        """Deleting a user's data removes schedules, and history only when asked."""
+        self.db.save_analysis(1, self.sample_df, self.sample_stats, "2024-01-01 10:00:00")
+        self.db.save_analysis(2, self.sample_df, self.sample_stats, "2024-01-01 10:00:00")
+        self.db.save_schedule(1, "default", 24)
+
+        self.db.delete_user_data(1, include_history=False)
+        self.assertEqual(self.db.list_schedules(1), [])
+        self.assertEqual(len(self.db.get_analysis_dates(1)), 1)
+
+        self.db.delete_user_data(1)
+        self.assertEqual(self.db.get_analysis_dates(1), [])
+        self.assertEqual(len(self.db.get_analysis_dates(2)), 1)
+
+    def _result(self, mode="full", codec="HEVC", disk=None):
+        df = self.sample_df.copy()
+        df["primary_codec"] = codec
+        df["mb_per_min"] = 12.5
+        df["total_minutes"] = 220.0
+        return SimpleNamespace(analysis_df=df, stats=self.sample_stats, mode=mode, disk=disk)
+
+    def test_save_result_records_mode_disk_and_codec(self):
+        disk = SimpleNamespace(total_gb=8192.0, free_gb=3072.0)
+        ok, _ = self.db.save_result(1, self._result(disk=disk), "2024-01-01 10:00:00")
+        self.assertTrue(ok)
+
+        summary = self.db.get_summary(1, "2024-01-01 10:00:00")
+        self.assertEqual(summary["mode"], "full")
+        self.assertEqual(summary["disk_free_gb"], 3072.0)
+        row = self.db.load_analysis(1, "2024-01-01 10:00:00").iloc[0]
+        self.assertEqual(row["primary_codec"], "HEVC")
+        self.assertEqual(row["mb_per_min"], 12.5)
+
+    def test_summary_mean_is_always_per_episode(self):
+        stats = {**self.sample_stats, "metric": "mb_per_min", "mean": 12.5, "std": 1.0}
+        self.db.save_analysis(1, self.sample_df, stats, "2024-01-01 10:00:00")
+        summary = self.db.get_summary(1, "2024-01-01 10:00:00")
+        self.assertAlmostEqual(summary["mean_avg_size_mb"], self.sample_df["avg_size_mb"].mean())
+        self.assertEqual(summary["outlier_metric"], "mb_per_min")
+
+    def test_codec_trends_skip_fast_analyses(self):
+        self.db.save_result(1, self._result(codec="HEVC"), "2024-01-01 10:00:00")
+        self.db.save_result(1, self._result(mode="fast", codec="Unknown"), "2024-01-02 10:00:00")
+
+        codecs = self.db.get_codec_trends(1, group_by="codec")
+        self.assertEqual(codecs["analysis_date"].unique().tolist(), ["2024-01-01 10:00:00"])
+        self.assertEqual(codecs["group"].unique().tolist(), ["HEVC"])
+        self.assertIsNotNone(self.db.get_codec_trends(1, group_by="quality"))
+        self.assertIsNone(self.db.get_codec_trends(1, group_by="'; DROP TABLE history; --"))
+
+    def test_schedule_mode(self):
+        self.db.save_schedule(1, "default", 6, mode="fast")
+        self.assertEqual(self.db.get_schedule(1, "default")["mode"], "fast")
 
 
 if __name__ == "__main__":

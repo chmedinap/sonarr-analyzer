@@ -2,38 +2,86 @@
 set -e
 
 # Sonarr Analyzer Docker Entrypoint
-# Fixes ownership of bind mounts, then runs the app as appuser (UID 1000).
+# Ensures proper permissions for bind mounts before starting the app
 
-echo "🔧 Sonarr Analyzer v0.4 - Starting up..."
+VERSION="$(python -c 'import sonarr_analyzer; print(sonarr_analyzer.__version__)' 2>/dev/null || echo unknown)"
+echo "🔧 Sonarr Analyzer v${VERSION} - Starting up..."
 
+# Data directory
 DATA_DIR="/app/data"
-mkdir -p "$DATA_DIR"
 
+# Ensure data directory exists
+if [ ! -d "$DATA_DIR" ]; then
+    echo "📁 Creating data directory: $DATA_DIR"
+    mkdir -p "$DATA_DIR"
+fi
+
+# Run scheduled analyses in a dedicated process so they fire even when nobody has the
+# web UI open. The Streamlit app then skips its own in-process scheduler thread.
+# Usage: start_scheduler [command prefix, e.g. "$DROP"] -- "$@"
+start_scheduler() {
+    local prefix=()
+    while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
+    shift
+    [ "$1" = "streamlit" ] || return 0
+
+    export SONARR_ANALYZER_SCHEDULER=0
+    echo "⏰ Starting background scheduler..."
+    # The restart loop itself runs under the prefix, so nothing is left running as root
+    "${prefix[@]}" bash -c '
+        while true; do
+            python -m sonarr_analyzer.scheduler
+            echo "⚠️  Scheduler exited (code $?), restarting in 10s..."
+            sleep 10
+        done
+    ' &
+}
+
+# Check if we're running as root (UID 0)
 if [ "$(id -u)" = "0" ]; then
-    # Only ownership is changed: a chmod here would undo the 600 mode of .master.key
+    echo "🔐 Running as root - fixing permissions for bind mounts..."
+
+    # Set proper ownership for data directory
+    # This ensures bind mounts work correctly
     chown -R appuser:appuser "$DATA_DIR" 2>/dev/null || {
         echo "⚠️  Warning: Could not change ownership of $DATA_DIR"
-        echo "    If you encounter permission errors, run on the host:"
+        echo "    This is normal for some bind mount configurations."
+        echo "    If you encounter permission errors, please run on host:"
         echo "    sudo chown -R 1000:1000 /path/to/data"
     }
+
+    echo "✅ Permissions configured"
     echo "👤 Switching to appuser (UID 1000)..."
+
+    # Only ownership is fixed above: a chmod would undo the 600 mode of .master.key
     export HOME=/home/appuser
-    exec setpriv --reuid=appuser --regid=appuser --init-groups "$@"
-fi
+    DROP=(setpriv --reuid=appuser --regid=appuser --init-groups)
 
-echo "👤 Running as UID $(id -u)"
-if [ ! -w "$DATA_DIR" ]; then
-    echo "❌ ERROR: Data directory is not writable!"
-    echo ""
-    echo "   The container user (UID $(id -u)) cannot write to: $DATA_DIR"
-    echo ""
-    echo "   For bind mounts, please run on your host machine:"
-    echo "   sudo chown -R $(id -u):$(id -g) /path/to/your/data/directory"
-    echo ""
-    echo "   Or use a named volume instead:"
-    echo "   docker run -v sonarr-data:/app/data ..."
-    echo ""
-    exit 1
-fi
+    start_scheduler "${DROP[@]}" -- "$@"
 
-exec "$@"
+    exec "${DROP[@]}" "$@"
+else
+    echo "👤 Running as appuser (UID $(id -u))"
+
+    # Check if data directory is writable
+    if [ ! -w "$DATA_DIR" ]; then
+        echo "❌ ERROR: Data directory is not writable!"
+        echo ""
+        echo "   The container user (UID $(id -u)) cannot write to: $DATA_DIR"
+        echo ""
+        echo "   For bind mounts, please run on your host machine:"
+        echo "   sudo chown -R $(id -u):$(id -g) /path/to/your/data/directory"
+        echo ""
+        echo "   Or use a named volume instead:"
+        echo "   docker run -v sonarr-data:/app/data ..."
+        echo ""
+        exit 1
+    fi
+
+    echo "✅ Data directory is writable"
+
+    start_scheduler -- "$@"
+
+    # Execute the main command
+    exec "$@"
+fi

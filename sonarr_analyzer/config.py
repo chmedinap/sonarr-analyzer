@@ -1,0 +1,45 @@
+"""
+Runtime configuration read from environment variables.
+"""
+
+import os
+from pathlib import Path
+from typing import List
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("SONARR_ANALYZER_DATA_DIR", "data"))
+
+
+def users_db_path() -> str:
+    return str(data_dir() / "users.db")
+
+
+def tokens_db_path() -> str:
+    return str(data_dir() / "tokens.db")
+
+
+def master_key_path() -> str:
+    return str(data_dir() / ".master.key")
+
+
+def history_db_path() -> str:
+    return str(data_dir() / "sonarr_history.db")
+
+
+def scheduler_poll_seconds() -> int:
+    return int(os.environ.get("SONARR_ANALYZER_SCHEDULER_POLL", "60"))
+
+
+def in_app_scheduler_enabled() -> bool:
+    """False when a dedicated scheduler process runs instead (the Docker image does this)."""
+    return os.environ.get("SONARR_ANALYZER_SCHEDULER", "1") != "0"
+
+
+def allowed_sonarr_hosts() -> List[str]:
+    """
+    Optional allow-list of Sonarr hosts ("host" or "host:port"), comma-separated in
+    SONARR_ANALYZER_ALLOWED_HOSTS. Empty means any host is allowed.
+    """
+    raw = os.environ.get("SONARR_ANALYZER_ALLOWED_HOSTS", "")
+    return [h.strip().lower() for h in raw.split(",") if h.strip()]

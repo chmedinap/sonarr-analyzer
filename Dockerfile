@@ -1,21 +1,27 @@
-# Sonarr Analyzer v0.4
-FROM python:3.12-slim
+# Sonarr Analyzer
+ARG PYTHON_IMAGE=python:3.12-slim-trixie
+FROM ${PYTHON_IMAGE}
 
 WORKDIR /app
 
-# All dependencies ship as wheels, so no compiler or build stage is needed
+# Every dependency ships wheels for amd64 and arm64, so no compiler or build stage is needed;
+# --only-binary makes a missing wheel fail the build instead of compiling silently.
 COPY requirements.txt .
-RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
+RUN pip install --no-cache-dir --root-user-action=ignore --only-binary=:all: -r requirements.txt
 
-# Non-root user; the entrypoint drops to it with setpriv (part of the base image)
+# Non-root user; the entrypoint drops to it with setpriv (util-linux, part of the base image)
 RUN useradd -m -u 1000 appuser && \
     mkdir -p /app/data && chown appuser:appuser /app/data
 
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/
+# Streamlit reads .streamlit/config.toml from the working directory
+# (CORS and XSRF protection stay at Streamlit's secure defaults)
 COPY .streamlit /app/.streamlit
-COPY app.py auth.py security.py storage.py ./
+COPY app.py .
+COPY sonarr_analyzer ./sonarr_analyzer
 
 ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_SERVER_PORT=8501 \
     STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
     STREAMLIT_SERVER_HEADLESS=true \

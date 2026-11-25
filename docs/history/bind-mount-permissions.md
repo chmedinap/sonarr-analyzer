@@ -1,3 +1,5 @@
+> **Historical note (v0.3).** This records how a past problem was fixed. File names and tools mentioned here may no longer match the current code; see the main [README](../../README.md) for current instructions.
+
 # 🔧 Bind Mount Permission Fix - Summary
 
 ## Problem
@@ -179,7 +181,7 @@ rm -rf ./test-data ./test-bad
 - Entrypoint only runs as root briefly to fix permissions
 - Immediately drops privileges before starting app
 - No `chmod 777` or world-writable permissions
-- Uses `setpriv` (part of util-linux in the Debian base image)
+- Uses `gosu` (official privilege-dropping tool for Debian)
 
 ✅ **Follows Best Practices:**
 - Principle of least privilege

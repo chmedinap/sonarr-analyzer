@@ -1,12 +1,10 @@
 """
-Test suite for Sonarr Analyzer v0.4.
+Test suite for Sonarr Analyzer.
 
 Includes tests for:
 - User authentication and management
 - Token encryption and decryption
-- Historical data storage
-- Role-based access control
-- Integration workflows
+- Historical data storage and schema migrations
+- Analysis pipeline, Sonarr client and scheduler
+- Streamlit UI smoke tests
 """
-
-__version__ = "0.3.0"

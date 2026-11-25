@@ -1,5 +1,5 @@
 """
-Integration tests for role enforcement and system interactions.
+Integration tests for system interactions.
 Tests the complete flow from user creation to analysis execution.
 """
 
@@ -13,13 +13,13 @@ import pandas as pd
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from auth import UserManager  # noqa: E402
-from security import TokenManager  # noqa: E402
-from storage import HistoryDatabase  # noqa: E402
+from sonarr_analyzer.auth import UserManager  # noqa: E402
+from sonarr_analyzer.security import TokenManager  # noqa: E402
+from sonarr_analyzer.storage import HistoryDatabase  # noqa: E402
 
 
-class TestRoleEnforcement(unittest.TestCase):
-    """Test role-based access control."""
+class TestWorkflows(unittest.TestCase):
+    """Test end-to-end workflows across the stores."""
 
     def setUp(self):
         """Set up test managers before each test."""
@@ -38,30 +38,10 @@ class TestRoleEnforcement(unittest.TestCase):
             if os.path.exists(f):
                 os.remove(f)
 
-    def test_admin_can_create_users(self):
-        """Test that admin role is tracked correctly."""
-        # Create admin
-        self.user_mgr.create_user("admin", "admin123", "admin")
-        admin = self.user_mgr.get_user_by_username("admin")
-
-        # Verify admin role
-        self.assertEqual(admin["role"], "admin")
-        self.assertTrue(self.user_mgr.is_admin(admin["id"]))
-
-    def test_readonly_user_role(self):
-        """Test that readonly role is tracked correctly."""
-        # Create readonly user
-        self.user_mgr.create_user("viewer", "viewer123", "readonly")
-        viewer = self.user_mgr.get_user_by_username("viewer")
-
-        # Verify readonly role
-        self.assertEqual(viewer["role"], "readonly")
-        self.assertFalse(self.user_mgr.is_admin(viewer["id"]))
-
     def test_user_token_workflow(self):
         """Test complete workflow: create user → save token → load token."""
         # Create user
-        self.user_mgr.create_user("testuser", "password123", "admin")
+        self.user_mgr.create_user("testuser", "password123")
         user = self.user_mgr.get_user_by_username("testuser")
 
         # Save token
@@ -79,7 +59,7 @@ class TestRoleEnforcement(unittest.TestCase):
     def test_user_analysis_workflow(self):
         """Test complete workflow: create user → save analysis → load analysis."""
         # Create user
-        self.user_mgr.create_user("analyst", "password123", "admin")
+        self.user_mgr.create_user("analyst", "password123")
         user = self.user_mgr.get_user_by_username("analyst")
 
         # Create sample analysis data
@@ -114,8 +94,8 @@ class TestRoleEnforcement(unittest.TestCase):
     def test_user_data_isolation(self):
         """Test that users cannot access each other's data."""
         # Create two users
-        self.user_mgr.create_user("user1", "password123", "admin")
-        self.user_mgr.create_user("user2", "password123", "admin")
+        self.user_mgr.create_user("user1", "password123")
+        self.user_mgr.create_user("user2", "password123")
 
         user1 = self.user_mgr.get_user_by_username("user1")
         user2 = self.user_mgr.get_user_by_username("user2")
@@ -137,8 +117,8 @@ class TestRoleEnforcement(unittest.TestCase):
     def test_analysis_data_isolation(self):
         """Test that users have separate analysis histories."""
         # Create two users
-        self.user_mgr.create_user("user1", "password123", "admin")
-        self.user_mgr.create_user("user2", "password123", "admin")
+        self.user_mgr.create_user("user1", "password123")
+        self.user_mgr.create_user("user2", "password123")
 
         user1 = self.user_mgr.get_user_by_username("user1")
         user2 = self.user_mgr.get_user_by_username("user2")
@@ -182,7 +162,7 @@ class TestRoleEnforcement(unittest.TestCase):
     def test_password_change_security(self):
         """Test that password changes invalidate old credentials."""
         # Create user
-        self.user_mgr.create_user("changetest", "oldpass123", "admin")
+        self.user_mgr.create_user("changetest", "oldpass123")
 
         # Verify old password works
         success, user, _ = self.user_mgr.authenticate("changetest", "oldpass123")
@@ -202,8 +182,8 @@ class TestRoleEnforcement(unittest.TestCase):
     def test_user_deletion_cleanup(self):
         """Test that deleting user preserves data integrity."""
         # Create two admins
-        self.user_mgr.create_user("admin1", "password123", "admin")
-        self.user_mgr.create_user("admin2", "password123", "admin")
+        self.user_mgr.create_user("admin1", "password123")
+        self.user_mgr.create_user("admin2", "password123")
 
         admin1 = self.user_mgr.get_user_by_username("admin1")
         admin2 = self.user_mgr.get_user_by_username("admin2")
@@ -245,29 +225,29 @@ class TestSecurityValidation(unittest.TestCase):
     def test_password_complexity(self):
         """Test password length requirements."""
         # Too short
-        success, _ = self.user_mgr.create_user("test", "short", "admin")
+        success, _ = self.user_mgr.create_user("test", "short")
         self.assertFalse(success)
 
         # Minimum length
-        success, _ = self.user_mgr.create_user("test", "12345678", "admin")
+        success, _ = self.user_mgr.create_user("test", "12345678")
         self.assertTrue(success)
 
     def test_username_requirements(self):
         """Test username requirements."""
         # Too short
-        success, _ = self.user_mgr.create_user("ab", "password123", "admin")
+        success, _ = self.user_mgr.create_user("ab", "password123")
         self.assertFalse(success)
 
         # Minimum length
-        success, _ = self.user_mgr.create_user("abc", "password123", "admin")
+        success, _ = self.user_mgr.create_user("abc", "password123")
         self.assertTrue(success)
 
     def test_unique_username_constraint(self):
         """Test that usernames must be unique."""
-        self.user_mgr.create_user("duplicate", "password123", "admin")
+        self.user_mgr.create_user("duplicate", "password123")
 
         # Second user with same name should fail
-        success, _ = self.user_mgr.create_user("duplicate", "different456", "admin")
+        success, _ = self.user_mgr.create_user("duplicate", "different456")
         self.assertFalse(success)
 
 

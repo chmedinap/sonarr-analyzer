@@ -11,7 +11,7 @@ from pathlib import Path
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from security import TokenManager  # noqa: E402
+from sonarr_analyzer.security import TokenManager  # noqa: E402
 
 
 class TestTokenManager(unittest.TestCase):
@@ -193,6 +193,33 @@ class TestTokenManager(unittest.TestCase):
         _, data1, _ = self.manager.load_token(1)
         _, data2, _ = self.manager.load_token(2)
         self.assertEqual(data1, data2)
+
+    def test_url_is_normalised_on_save(self):
+        """URLs are validated and stored normalised."""
+        success, _ = self.manager.save_token(1, " sonarr:8989/ ", "key")
+        self.assertTrue(success)
+        _, data, _ = self.manager.load_token(1)
+        self.assertEqual(data["sonarr_url"], "http://sonarr:8989")
+
+    def test_invalid_url_rejected(self):
+        success, msg = self.manager.save_token(1, "ftp://sonarr", "key")
+        self.assertFalse(success)
+        self.assertIn("Invalid URL", msg)
+
+    def test_invalid_instance_name_rejected(self):
+        for name in ("../etc", "a" * 33, "4K/HDR"):
+            success, msg = self.manager.save_token(1, "http://sonarr:8989", "key", name)
+            self.assertFalse(success, name)
+            self.assertIn("Instance name", msg)
+
+    def test_delete_user_tokens(self):
+        self.manager.save_token(1, "http://a:8989", "k", "a")
+        self.manager.save_token(1, "http://b:8989", "k", "b")
+        self.manager.save_token(2, "http://c:8989", "k", "c")
+
+        self.assertEqual(self.manager.delete_user_tokens(1), 2)
+        self.assertEqual(self.manager.list_instances(1), [])
+        self.assertEqual(len(self.manager.list_instances(2)), 1)
 
 
 if __name__ == "__main__":

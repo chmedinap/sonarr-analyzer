@@ -41,6 +41,8 @@ services:
     # Security hardening
     security_opt:
       - no-new-privileges:true
+    # The app only writes to /app/data (volume) and /tmp (tmpfs)
+    read_only: true
     tmpfs:
       - /tmp
 
