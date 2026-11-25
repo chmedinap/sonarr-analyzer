@@ -40,6 +40,12 @@ class TestTokenManager(unittest.TestCase):
         # Key should be 44 bytes (Fernet key)
         self.assertEqual(len(key), 44)
 
+    def test_master_key_is_private_from_creation(self):
+        """The key file is created 0600, and a second manager reuses it."""
+        self.assertEqual(os.stat(self.test_key).st_mode & 0o777, 0o600)
+        other = TokenManager(self.test_db, self.test_key)
+        self.assertEqual(other.master_key, self.manager.master_key)
+
     def test_master_key_persistence(self):
         """Test that master key persists across instances."""
         # Get key from first instance
@@ -75,29 +81,18 @@ class TestTokenManager(unittest.TestCase):
         self.assertEqual(data["sonarr_url"], "http://localhost:8989")
         self.assertEqual(data["api_token"], "test_api_key_12345")
 
-    def test_has_token(self):
-        """Test checking if user has token."""
-        # Initially no token
-        self.assertFalse(self.manager.has_token(1))
-
-        # Save token
-        self.manager.save_token(1, "http://localhost:8989", "api_key")
-
-        # Now has token
-        self.assertTrue(self.manager.has_token(1))
-
     def test_delete_token(self):
         """Test deleting a token."""
         # Save token
         self.manager.save_token(1, "http://localhost:8989", "api_key")
-        self.assertTrue(self.manager.has_token(1))
+        self.assertTrue(self.manager.load_token(1)[0])
 
         # Delete token
         success, msg = self.manager.delete_token(1)
         self.assertTrue(success)
 
         # Token should be gone
-        self.assertFalse(self.manager.has_token(1))
+        self.assertFalse(self.manager.load_token(1)[0])
 
     def test_update_token(self):
         """Test updating an existing token."""

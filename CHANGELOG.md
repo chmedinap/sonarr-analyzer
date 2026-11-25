@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.6.2 (2026-11-25)
+
+### Fixed
+- 🔧 A scheduled analysis where some series failed to load was saved as complete, showing a fake storage drop on the dashboard and skewing the forecast; it is now reported as an error and not saved
+- 🔧 Deleting an instance left its schedule behind, failing with "No token found" on every run; the schedule is now deleted with it
+- 🔧 Schedules of deactivated or deleted users kept running
+- 🔧 The master key file was briefly created world-readable before being restricted, and the web app and the scheduler could both create it on first start; it is now created once, with mode 0600
+
+### Changed
+- 🔄 `TZ` documented and set in `docker-compose.yml` (the image runs in UTC by default)
+- ➖ Removed unused `TokenManager.has_token` / `has_any_token`
+
 ## v0.6.1 (2026-11-25)
 
 ### Fixed

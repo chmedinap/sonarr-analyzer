@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -78,17 +79,25 @@ class TokenManager:
         migrate(self.db_path, MIGRATIONS)
 
     def _get_or_create_master_key(self) -> bytes:
-        if self.key_file.exists():
-            with open(self.key_file, "rb") as f:
-                return f.read()
         key = Fernet.generate_key()
-        with open(self.key_file, "wb") as f:
-            f.write(key)
         try:
-            os.chmod(self.key_file, 0o600)
-        except OSError:
-            pass
+            # O_EXCL: if the web app and the scheduler start together, only one creates the
+            # key and the other reads it. Created 0600 directly, never briefly readable.
+            fd = os.open(self.key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            return self._read_master_key()
+        with os.fdopen(fd, "wb") as f:
+            f.write(key)
         return key
+
+    def _read_master_key(self) -> bytes:
+        # The creator may still be writing: wait briefly for a complete key
+        for _ in range(50):
+            key = self.key_file.read_bytes()
+            if len(key) == 44:  # Fernet keys are 32 bytes, base64-encoded
+                return key
+            time.sleep(0.1)
+        return key  # let Fernet report the corrupt key
 
     # -------------------------------------------------------------------------
     # Token operations
@@ -163,30 +172,6 @@ class TokenManager:
         except Exception as e:
             logger.exception("Error loading token")
             return False, None, f"Error loading token: {str(e)}"
-
-    def has_token(self, user_id: int, instance_name: str = "default") -> bool:
-        try:
-            with connect(self.db_path) as conn:
-                row = conn.execute(
-                    "SELECT COUNT(*) FROM user_tokens WHERE user_id=? AND instance_name=?",
-                    (user_id, instance_name),
-                ).fetchone()
-            return row[0] > 0
-        except Exception:
-            logger.exception("Error checking token")
-            return False
-
-    def has_any_token(self, user_id: int) -> bool:
-        """Return True if the user has at least one saved instance."""
-        try:
-            with connect(self.db_path) as conn:
-                row = conn.execute(
-                    "SELECT COUNT(*) FROM user_tokens WHERE user_id=?", (user_id,)
-                ).fetchone()
-            return row[0] > 0
-        except Exception:
-            logger.exception("Error checking tokens")
-            return False
 
     def list_instances(self, user_id: int) -> List[Dict]:
         """Return all saved instances for a user."""

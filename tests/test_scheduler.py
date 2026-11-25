@@ -178,3 +178,39 @@ def test_schedule_mode_is_passed_to_the_analysis(stores, monkeypatch):
     Scheduler(history, tokens).run_due()
     Scheduler(history, tokens).run_one(1, "default")  # "Run Now" uses the schedule's mode too
     assert modes == ["fast", "fast"]
+
+
+def test_partial_analysis_is_not_saved(stores, monkeypatch):
+    """Series that failed to load would show up in history as a fake storage drop."""
+    history, tokens = stores
+    tokens.save_token(1, "http://sonarr:8989", "k", "default")
+    _make_due(history, 1, "default")
+    result = _fake_result()
+    result.failed_series = ["B", "C"]
+
+    monkeypatch.setattr(scheduler_mod, "run_analysis", lambda client, **kw: result)
+    Scheduler(history, tokens).run_due()
+    assert history.get_analysis_dates(1, "default") == []
+    sched = history.get_schedule(1, "default")
+    assert sched["last_status"] == "error"
+    assert "Could not fetch 2 series" in sched["last_error"]
+
+
+def test_inactive_users_are_skipped(stores, tmp_path, monkeypatch):
+    from sonarr_analyzer.auth import UserManager
+
+    history, tokens = stores
+    users = UserManager(str(tmp_path / "users.db"))
+    users.create_user("alice", "password123")
+    users.create_user("bob", "password123")
+    alice = users.get_user_by_username("alice")["id"]
+    bob = users.get_user_by_username("bob")["id"]
+    users.set_active(bob, False)
+    for uid in (alice, bob, 999):  # 999: deleted user
+        tokens.save_token(uid, "http://sonarr:8989", "k", "default")
+        _make_due(history, uid, "default")
+
+    monkeypatch.setattr(scheduler_mod, "run_analysis", lambda client, **kw: _fake_result())
+    assert Scheduler(history, tokens, user_manager=users).run_due() == 1
+    assert history.get_analysis_dates(alice, "default") != []
+    assert history.get_analysis_dates(bob, "default") == []

@@ -19,6 +19,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
 from sonarr_analyzer.ui import resources
+from sonarr_analyzer.ui.pages.config import delete_instance
 from sonarr_analyzer.ui.pages.users import delete_user_and_data
 
 APP = str(Path(__file__).parent.parent / "app.py")
@@ -435,6 +436,18 @@ def test_add_instance_from_form(logged_in):
         ("anime", "http://sonarr-anime:8989")
     ]
     assert logged_in.session_state["current_instance"] == "anime"
+
+
+def test_delete_instance_removes_its_schedule(logged_in):
+    user_id = _uid(logged_in)
+    resources.get_token_manager().save_token(user_id, BASE, "k", "home")
+    db = _seed_history(user_id, "home")
+    db.save_schedule(user_id, "home", 24)
+
+    delete_instance(user_id, "home")
+    assert resources.get_token_manager().list_instances(user_id) == []
+    assert db.get_schedule(user_id, "home") is None
+    assert db.get_analysis_dates(user_id, "home")  # history is kept
 
 
 def test_user_dialogs_open(logged_in):

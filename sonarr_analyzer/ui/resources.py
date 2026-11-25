@@ -34,7 +34,10 @@ def get_scheduler() -> Scheduler:
     dedicated scheduler process is configured (see `python -m sonarr_analyzer.scheduler`).
     """
     scheduler = Scheduler(
-        get_history_db(), get_token_manager(), poll_seconds=config.scheduler_poll_seconds()
+        get_history_db(),
+        get_token_manager(),
+        poll_seconds=config.scheduler_poll_seconds(),
+        user_manager=get_user_manager(),
     )
     if config.in_app_scheduler_enabled():
         scheduler.start()

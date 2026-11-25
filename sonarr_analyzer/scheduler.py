@@ -11,6 +11,7 @@ from typing import Optional, Tuple
 
 from sonarr_analyzer import config
 from sonarr_analyzer.analysis import MODE_FULL, run_analysis
+from sonarr_analyzer.auth import UserManager
 from sonarr_analyzer.security import TokenManager
 from sonarr_analyzer.sonarr_client import DEFAULT_TIMEOUT, SonarrClient, SonarrError
 from sonarr_analyzer.storage import DATE_FORMAT, HistoryDatabase
@@ -27,9 +28,12 @@ class Scheduler:
         token_manager: TokenManager,
         poll_seconds: int = DEFAULT_POLL_SECONDS,
         timeout: int = DEFAULT_TIMEOUT,
+        user_manager: Optional[UserManager] = None,
     ):
         self.history_db = history_db
         self.token_manager = token_manager
+        # Used to skip schedules of deleted or deactivated users
+        self.user_manager = user_manager
         self.poll_seconds = poll_seconds
         self.timeout = timeout
         self._stop = threading.Event()
@@ -63,10 +67,21 @@ class Scheduler:
 
     def run_due(self, now: Optional[datetime] = None) -> int:
         """Run every schedule that is due. Returns how many were run."""
-        claimed = self.history_db.claim_due_schedules(now)
-        for schedule in claimed:
-            self.run_one(int(schedule["user_id"]), schedule["instance_name"], schedule.get("mode"))
-        return len(claimed)
+        ran = 0
+        for schedule in self.history_db.claim_due_schedules(now):
+            user_id = int(schedule["user_id"])
+            if not self._user_active(user_id):
+                logger.info("Skipping schedule of inactive user %s", user_id)
+                continue
+            self.run_one(user_id, schedule["instance_name"], schedule.get("mode"))
+            ran += 1
+        return ran
+
+    def _user_active(self, user_id: int) -> bool:
+        if self.user_manager is None:
+            return True
+        user = self.user_manager.get_user(user_id)
+        return user is not None and user["is_active"]
 
     def run_one(
         self, user_id: int, instance_name: str, mode: Optional[str] = None
@@ -108,6 +123,12 @@ class Scheduler:
             logger.exception("Unexpected error in scheduled analysis")
             return False, f"Unexpected error: {e}"
 
+        if result.failed_series:
+            # A partial library would show up in history as a fake storage drop
+            return False, (
+                f"Could not fetch {len(result.failed_series)} series "
+                f"({', '.join(result.failed_series[:3])}…); analysis not saved"
+            )
         return self.history_db.save_result(
             user_id,
             result,
@@ -127,6 +148,7 @@ def main() -> None:
         HistoryDatabase(config.history_db_path()),
         TokenManager(config.tokens_db_path(), config.master_key_path()),
         poll_seconds=config.scheduler_poll_seconds(),
+        user_manager=UserManager(config.users_db_path()),
     )
     scheduler.run_forever()
 

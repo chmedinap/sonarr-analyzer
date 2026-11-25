@@ -45,6 +45,7 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 
 ## 🆕 What's New in v0.6
 
+- **🔧 v0.6.2: scheduler fixes** — Scheduled analyses with failed series are no longer saved as complete; deleting an instance removes its schedule; set `TZ` to see local times
 - **🐳 v0.6.1: safer, smaller image** — The master encryption key is no longer made world-readable on container start, privileges are dropped with `setpriv` (nothing downloaded at build time), single-stage build, Streamlit 1.67 and Pillow 13 (clears new known vulnerabilities)
 - **🖥️ Redesigned interface** — Denser "console" layout with no emoji: grouped navigation, an instance selector in the sidebar, a dashboard led by **disk runway** and **recoverable space**, savings-first analysis results, a forecast-first history page, and table-based instances, scheduler and users pages with dialogs. Light and dark themes follow your system (or Streamlit's settings menu)
 - **📅 Runway with re-encoding** — How many months re-encoding the candidates would add before the disks fill up
@@ -102,6 +103,7 @@ docker pull martitoci/sonarr-analyzer:latest
 docker run -d \
   --name sonarr-analyzer \
   -p 8501:8501 \
+  -e TZ=America/New_York \
   -v sonarr-data:/app/data \
   --restart unless-stopped \
   martitoci/sonarr-analyzer:latest
@@ -435,6 +437,7 @@ Z-Score = (Value − Mean) / Std Deviation
 | `SONARR_ANALYZER_SCHEDULER` | `1` | Set to `0` to disable the in-app scheduler thread (the Docker entrypoint does this because it runs a dedicated process) |
 | `SONARR_ANALYZER_ALLOWED_HOSTS` | *(empty: any host)* | Comma-separated Sonarr hosts (`host` or `host:port`) the app may connect to |
 | `LOG_LEVEL` | `INFO` | Python logging level |
+| `TZ` | `UTC` | Time zone for dates in the UI, logs and schedules (e.g. `America/New_York`) |
 
 ### Custom Port
 
@@ -462,13 +465,13 @@ docker run -d --name sonarr-analyzer -p 9000:8501 \
 | Tag | Description |
 |-----|-------------|
 | `latest` | Latest published release |
-| `vX.Y.Z` | A specific release (e.g. `v0.6.1`) |
+| `vX.Y.Z` | A specific release (e.g. `v0.6.2`) |
 
-Published: `v0.6.1` (= `latest`) and `v0.4.1` (last build of the old v0.4 code, before the v0.5 rewrite).
+Published: `v0.6.2` (= `latest`), `v0.6.1` and `v0.4.1` (last build of the old v0.4 code, before the v0.5 rewrite).
 
 ```bash
 docker pull martitoci/sonarr-analyzer:latest
-docker pull martitoci/sonarr-analyzer:v0.6.1
+docker pull martitoci/sonarr-analyzer:v0.6.2
 ```
 
 ---

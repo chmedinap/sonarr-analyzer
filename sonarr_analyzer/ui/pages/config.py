@@ -69,15 +69,24 @@ def _edit_dialog(user_id: int, name: str, url: str) -> None:
         st.rerun()
 
 
+def delete_instance(user_id: int, name: str) -> None:
+    """Delete an instance's credentials and its schedule (history is kept)."""
+    get_token_manager().delete_token(user_id, name)
+    get_history_db().delete_schedule(user_id, name)
+    if name == current_instance():
+        deactivate_instance()
+
+
 @st.dialog("Delete instance")
 def _delete_dialog(user_id: int, name: str) -> None:
     st.markdown(f"Delete the saved credentials of `{name}`?")
-    st.caption("Its analysis history is kept and reappears if you add the instance again.")
+    st.caption(
+        "Its schedule is deleted too. Its analysis history is kept and reappears if you "
+        "add the instance again."
+    )
     left, right = st.columns(2)
     if left.button("Delete", type="primary", icon=":material/delete:", width="stretch"):
-        get_token_manager().delete_token(user_id, name)
-        if name == current_instance():
-            deactivate_instance()
+        delete_instance(user_id, name)
         _flash("success", f"Instance '{name}' deleted")
         st.rerun()
     if right.button("Cancel", width="stretch"):

@@ -149,7 +149,7 @@ def test_half_migrated_v04_tokens_are_repaired(legacy_tokens):
 
     tm = TokenManager(str(db), str(key_file))
     assert tm.save_token(1, "http://b:8989", "k2", "4k")[0]
-    assert tm.has_token(1, "default")
+    assert tm.load_token(1, "default")[0]
     assert _user_version(db) == len(security.MIGRATIONS)
 
 
