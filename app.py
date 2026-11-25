@@ -5,6 +5,7 @@ Features: multi-instance, dashboard, episode breakdown, codec distribution,
           storage forecast, scheduled analysis, and user profile.
 """
 
+import io
 import json
 import sqlite3
 import time
@@ -34,7 +35,6 @@ st.set_page_config(
 DEFAULT_TIMEOUT = 10
 DEFAULT_Z_THRESHOLD = 2.0
 MAX_RETRIES = 2
-MAX_RESPONSE_SIZE = 200 * 1024 * 1024
 
 DB_PATH = "data/sonarr_history.db"
 USER_DB_PATH = "data/users.db"
@@ -142,9 +142,6 @@ def fetch_sonarr_data(
         for attempt in range(MAX_RETRIES):
             try:
                 response = session.get(url, timeout=timeout, params=params, stream=False)
-                content_length = response.headers.get("content-length")
-                if content_length and int(content_length) > MAX_RESPONSE_SIZE:
-                    return None, f"Response too large: {int(content_length)/(1024**2):.2f} MB"
                 if response.status_code == 401:
                     return None, "❌ Authentication failed: Invalid API key"
                 elif response.status_code == 403:
@@ -258,61 +255,63 @@ def detect_outliers(
     return df, stats
 
 
+def run_analysis(
+    base_url: str, api_key: str, timeout: int = DEFAULT_TIMEOUT,
+    z_threshold: float = DEFAULT_Z_THRESHOLD, absolute_threshold: Optional[float] = None,
+) -> Tuple[Optional[pd.DataFrame], Dict, Optional[pd.DataFrame], List[str], Optional[str]]:
+    """Fetch everything from Sonarr and analyze it.
+    Returns (analysis_df, stats, episodefile_df, failed_series, error)."""
+    is_valid, base_url, error, _ = validate_url(base_url)
+    if not is_valid:
+        return None, {}, None, [], f"❌ Invalid URL: {error}"
+    series_data, error = fetch_sonarr_data("api/v3/series", base_url, api_key, timeout)
+    if error:
+        return None, {}, None, [], error
+    if not series_data:
+        return None, {}, None, [], "No series found in Sonarr"
+    series_df = pd.DataFrame([{
+        "series_id": s.get("id"), "title": s.get("title", "Unknown"),
+        "year": s.get("year", "N/A"), "status": s.get("status", "Unknown"),
+    } for s in series_data])
+    episodefile_df, failed_series, error = fetch_all_episode_files(series_data, base_url, api_key, timeout)
+    if error:
+        return None, {}, None, failed_series, error
+    analysis_df = compute_metrics(series_df, episodefile_df)
+    if len(analysis_df) == 0:
+        return None, {}, None, failed_series, "No series with episode files found"
+    analysis_df, stats = detect_outliers(analysis_df, z_threshold, absolute_threshold)
+    return analysis_df, stats, episodefile_df, failed_series, None
+
+
 # ===========================================================================
 # SCHEDULED ANALYSIS (passive — runs on page load when due)
 # ===========================================================================
 
 def run_scheduled_analyses():
-    """Check for due scheduled analyses and run them headlessly."""
+    """Run due scheduled analyses. Each schedule is claimed first, so it runs once per slot."""
     if not is_logged_in():
         return
     db = st.session_state.history_db
     token_mgr = st.session_state.token_manager
-    due = db.get_due_schedules()
-    for schedule in due:
+    user_mgr = st.session_state.user_manager
+    for schedule in db.get_due_schedules():
         user_id = int(schedule["user_id"])
         instance_name = schedule["instance_name"]
+        if user_mgr.get_user(user_id) is None:
+            continue  # owner was deleted
+        if not db.claim_due_schedule(user_id, instance_name):
+            continue  # another session already took this run
         ok, creds, _ = token_mgr.load_token(user_id, instance_name)
         if not ok:
             continue
         try:
-            series_data, error = fetch_sonarr_data(
-                "api/v3/series", creds["sonarr_url"], creds["api_token"], DEFAULT_TIMEOUT
-            )
-            if error or not series_data:
+            analysis_df, stats, _, _, error = run_analysis(creds["sonarr_url"], creds["api_token"])
+            if error:
+                print(f"Scheduled analysis '{instance_name}' (user {user_id}) failed: {error}")
                 continue
-            series_df = pd.DataFrame([{
-                "series_id": s.get("id"), "title": s.get("title", "Unknown"),
-                "year": s.get("year", "N/A"), "status": s.get("status", "Unknown"),
-            } for s in series_data])
-            all_files: List[Dict] = []
-            for series in series_data:
-                sid = series.get("id")
-                if sid is None:
-                    continue
-                eps, err = fetch_sonarr_data(
-                    "api/v3/episodefile", creds["sonarr_url"], creds["api_token"],
-                    DEFAULT_TIMEOUT, {"seriesId": sid}
-                )
-                if err or not eps:
-                    continue
-                for ef in eps:
-                    all_files.append({
-                        "episode_file_id": ef.get("id"), "series_id": ef.get("seriesId"),
-                        "size_bytes": ef.get("size", 0),
-                        "quality": ef.get("quality", {}).get("quality", {}).get("name", "Unknown"),
-                        "relative_path": ef.get("relativePath", ""),
-                        "season_number": ef.get("seasonNumber", 0),
-                    })
-            if not all_files:
-                continue
-            episodefile_df = pd.DataFrame(all_files)
-            analysis_df = compute_metrics(series_df, episodefile_df)
-            analysis_df, stats = detect_outliers(analysis_df)
             db.save_analysis(user_id, analysis_df, stats, overwrite=True, instance_name=instance_name)
-            db.update_schedule_last_run(user_id, instance_name)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"Scheduled analysis '{instance_name}' (user {user_id}) crashed: {e}")
 
 
 # ===========================================================================
@@ -421,8 +420,7 @@ def show_dashboard_page():
                 st.metric("Removed Series", removed_s, delta=f"-{removed_s}" if removed_s else None, delta_color="inverse")
             with dc3:
                 st.metric("Storage Change", f"{abs(storage_delta):.2f} GB",
-                          delta=f"{storage_delta:+.2f} GB",
-                          delta_color="inverse" if storage_delta > 0 else "normal")
+                          delta=f"{storage_delta:+.2f} GB", delta_color="inverse")
             with dc4:
                 prev_summary = db.get_summary(user_id, dates[1], inst)
                 if prev_summary:
@@ -601,7 +599,6 @@ def show_analysis_page():
     st.title("📊 Current Analysis")
     user_id = st.session_state.user["id"]
     username = st.session_state.user["username"]
-    role = st.session_state.user["role"]
     inst = current_instance()
 
     sonarr_url = st.session_state.get("current_sonarr_url", "")
@@ -610,32 +607,6 @@ def show_analysis_page():
     if not sonarr_url or not api_key:
         st.warning("⚠️ Please configure your Sonarr connection first")
         st.info("Go to **🔑 Configuration** in the sidebar to set up your Sonarr credentials")
-        return
-
-    if role == "readonly":
-        st.info("ℹ️ You have read-only access. Contact your administrator to run new analyses.")
-        if st.session_state.get("analysis_df") is None:
-            db = st.session_state.history_db
-            dates = db.get_analysis_dates(user_id, inst)
-            if dates:
-                df = db.load_analysis(user_id, dates[0], inst)
-                summary = db.get_summary(user_id, dates[0], inst)
-                if df is not None:
-                    df = df.rename(columns={"series_title": "title"})
-                    st.session_state["analysis_df"] = df
-                    st.session_state["analysis_date"] = dates[0]
-                    st.session_state["stats"] = {
-                        "mean": summary["mean_avg_size_mb"] if summary else 0,
-                        "std": summary["std_avg_size_mb"] if summary else 0,
-                        "outlier_count": summary["outlier_count"] if summary else 0,
-                        "outlier_percentage": summary["outlier_percentage"] if summary else 0,
-                    }
-        if st.session_state.get("analysis_df") is not None:
-            analysis_date = st.session_state.get("analysis_date", "")
-            st.caption(f"Showing latest saved analysis: {analysis_date[:16] if analysis_date else ''}")
-            display_analysis_results()
-        else:
-            st.info("No analysis data available yet.")
         return
 
     with st.expander("🔧 Current Configuration"):
@@ -653,46 +624,23 @@ def show_analysis_page():
         save_to_history = st.checkbox("💾 Save to history", value=True)
 
     if st.button("🚀 Run Analysis", type="primary"):
-        is_valid, sonarr_url, error, warning = validate_url(sonarr_url)
-        if not is_valid:
-            st.error(f"❌ Invalid URL: {error}")
-            return
+        warning = validate_url(sonarr_url)[3]
         if warning:
             st.warning(f"⚠️ {warning}")
         try:
-            with st.spinner("🔄 Connecting to Sonarr..."):
-                series_data, error = fetch_sonarr_data("api/v3/series", sonarr_url, api_key, timeout)
-                if error:
-                    st.error(error)
-                    return
-                if not series_data:
-                    st.error("No series found in Sonarr")
-                    return
-                st.success(f"✅ Found {len(series_data)} series")
-                series_df = pd.DataFrame([{
-                    "series_id": s.get("id"), "title": s.get("title", "Unknown"),
-                    "year": s.get("year", "N/A"), "status": s.get("status", "Unknown"),
-                } for s in series_data])
-
-            episodefile_df, failed_series, error = fetch_all_episode_files(
-                series_data, sonarr_url, api_key, timeout
-            )
-            if error:
-                st.error(error)
-                return
+            with st.spinner("🔄 Analyzing Sonarr library..."):
+                analysis_df, stats, episodefile_df, failed_series, error = run_analysis(
+                    sonarr_url, api_key, timeout, z_threshold, absolute_threshold
+                )
             if failed_series:
                 sample = ", ".join(failed_series[:5])
                 extra = f" (+{len(failed_series)-5} more)" if len(failed_series) > 5 else ""
                 st.warning(f"⚠️ Could not fetch files for {len(failed_series)} series: {sample}{extra}")
+            if error:
+                st.error(error)
+                return
 
-            st.success(f"✅ Found {len(episodefile_df)} episode files")
-
-            with st.spinner("📊 Computing metrics..."):
-                analysis_df = compute_metrics(series_df, episodefile_df)
-                if len(analysis_df) == 0:
-                    st.warning("No series with episode files found")
-                    return
-                analysis_df, stats = detect_outliers(analysis_df, z_threshold, absolute_threshold)
+            st.success(f"✅ Found {len(episodefile_df)} episode files in {len(analysis_df)} series")
 
             if save_to_history:
                 ok, msg = st.session_state.history_db.save_analysis(
@@ -990,8 +938,7 @@ def show_history_page():
                         st.metric("Removed Series", removed_s)
                     with c3:
                         st.metric("Storage Change", f"{abs(total_change):.2f} GB",
-                                  delta=f"{total_change:+.2f} GB",
-                                  delta_color="inverse" if total_change < 0 else "normal")
+                                  delta=f"{total_change:+.2f} GB", delta_color="inverse")
                     with c4:
                         avg_change = comparison_df[comparison_df["status"] == "existing"]["avg_size_change_mb"].mean()
                         st.metric("Avg Size Change", f"{abs(avg_change):.2f} MB",
@@ -1149,12 +1096,11 @@ def show_history_page():
                 if st.button("🗑️ Delete Analysis", type="secondary"):
                     if st.session_state.get("confirm_delete", False):
                         ok, msg = db.delete_analysis(user_id, date_to_delete, inst)
+                        st.session_state.confirm_delete = False
                         if ok:
-                            st.success(msg)
+                            st.rerun()
                         else:
                             st.error(msg)
-                        st.session_state.confirm_delete = False
-                        st.rerun()
                     else:
                         st.session_state.confirm_delete = True
                         st.warning("Click again to confirm deletion")
@@ -1171,11 +1117,12 @@ def show_history_page():
             st.markdown("---")
             if st.button("📥 Export History to CSV"):
                 ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-                out = f"sonarr_history_{inst}_{ts}.csv"
-                ok, msg = db.export_to_csv(user_id, out, inst)
+                buf = io.StringIO()
+                ok, msg = db.export_to_csv(user_id, buf, inst)
                 if ok:
-                    with open(out, "rb") as f:
-                        st.download_button("Download", f, out, "text/csv")
+                    st.download_button("Download", buf.getvalue(), f"sonarr_history_{inst}_{ts}.csv", "text/csv")
+                else:
+                    st.error(msg)
 
 
 # ---------------------------------------------------------------------------
@@ -1204,11 +1151,9 @@ def show_user_management_page():
         else:
             ok, msg = user_mgr.create_user(new_username, new_password, new_role)
             if ok:
-                st.success(msg)
+                st.rerun()
             else:
                 st.error(msg)
-            if ok:
-                st.rerun()
 
     st.markdown("---")
     st.markdown("### Existing Users")
@@ -1226,11 +1171,9 @@ def show_user_management_page():
                 if st.button("🗑️ Delete User", key=f"del_user_{user['id']}"):
                     ok, msg = user_mgr.delete_user(user["id"])
                     if ok:
-                        st.success(msg)
+                        st.rerun()
                     else:
                         st.error(msg)
-                    if ok:
-                        st.rerun()
             else:
                 st.info("You cannot delete your own account")
 
@@ -1271,46 +1214,13 @@ def show_scheduler_page():
                         with st.spinner(f"Running analysis for {iname}..."):
                             ok_t, creds, _ = token_mgr.load_token(user_id, iname)
                             if ok_t:
-                                series_data, err = fetch_sonarr_data(
-                                    "api/v3/series", creds["sonarr_url"], creds["api_token"], DEFAULT_TIMEOUT
-                                )
-                                if not err and series_data:
-                                    series_df = pd.DataFrame([{
-                                        "series_id": s.get("id"), "title": s.get("title", "Unknown"),
-                                        "year": s.get("year", "N/A"), "status": s.get("status", "Unknown"),
-                                    } for s in series_data])
-                                    all_f: List[Dict] = []
-                                    for s in series_data:
-                                        sid = s.get("id")
-                                        if sid is None:
-                                            continue
-                                        eps, e2 = fetch_sonarr_data(
-                                            "api/v3/episodefile", creds["sonarr_url"],
-                                            creds["api_token"], DEFAULT_TIMEOUT, {"seriesId": sid}
-                                        )
-                                        if e2 or not eps:
-                                            continue
-                                        for ef in eps:
-                                            all_f.append({
-                                                "episode_file_id": ef.get("id"),
-                                                "series_id": ef.get("seriesId"),
-                                                "size_bytes": ef.get("size", 0),
-                                                "quality": ef.get("quality", {}).get("quality", {}).get("name", "Unknown"),
-                                                "relative_path": ef.get("relativePath", ""),
-                                                "season_number": ef.get("seasonNumber", 0),
-                                            })
-                                    if all_f:
-                                        edf = pd.DataFrame(all_f)
-                                        adf = compute_metrics(series_df, edf)
-                                        adf, sts = detect_outliers(adf)
-                                        db.save_analysis(user_id, adf, sts, overwrite=True, instance_name=iname)
-                                        db.update_schedule_last_run(user_id, iname)
-                                        st.success(f"✅ Analysis complete for '{iname}'")
-                                        st.rerun()
-                                    else:
-                                        st.error("No episode files found")
+                                adf, sts, _, _, err = run_analysis(creds["sonarr_url"], creds["api_token"])
+                                if err:
+                                    st.error(err)
                                 else:
-                                    st.error(f"Could not connect: {err}")
+                                    db.save_analysis(user_id, adf, sts, overwrite=True, instance_name=iname)
+                                    db.update_schedule_last_run(user_id, iname)
+                                    st.rerun()
                             else:
                                 st.error(f"No credentials for instance '{iname}'")
     else:
@@ -1330,11 +1240,9 @@ def show_scheduler_page():
         if st.button("💾 Save Schedule", type="primary"):
             ok, msg = db.save_schedule(user_id, sched_instance, freq_hours)
             if ok:
-                st.success(msg)
+                st.rerun()
             else:
                 st.error(msg)
-            if ok:
-                st.rerun()
 
 
 # ===========================================================================
@@ -1351,6 +1259,9 @@ def main():
     if not is_logged_in():
         show_login_page()
         return
+
+    if user_mgr.get_user(st.session_state.user["id"]) is None:
+        logout()  # account was deleted by an admin
 
     # Passive scheduler check
     run_scheduled_analyses()

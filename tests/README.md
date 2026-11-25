@@ -88,7 +88,7 @@ The tests require the following Python packages:
 - `bcrypt` - Password hashing
 - `cryptography` - Token encryption
 
-All requirements are included in `requirements.txt`.
+Install them with `pip install -r requirements-dev.txt`.
 
 ## Test Database Files
 
@@ -108,7 +108,7 @@ These tests can be integrated into CI/CD pipelines:
 # Example GitHub Actions workflow
 - name: Run tests
   run: |
-    pip install -r requirements.txt
+    pip install -r requirements-dev.txt
     pytest -v --cov=. --cov-report=xml
 ```
 

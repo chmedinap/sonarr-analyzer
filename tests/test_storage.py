@@ -260,6 +260,21 @@ class TestHistoryDatabase(unittest.TestCase):
         # Depending on current date, might have 1 or 2 dates
         self.assertGreaterEqual(len(dates), 0)
 
+    def test_claim_due_schedule_only_once(self):
+        """A due schedule can be claimed once; then it is no longer due."""
+        import sqlite3
+
+        self.db.save_schedule(1, "default", 24)
+        conn = sqlite3.connect(self.test_db)
+        conn.execute("UPDATE schedules SET next_run='2000-01-01 00:00:00'")
+        conn.commit()
+        conn.close()
+
+        self.assertEqual(len(self.db.get_due_schedules()), 1)
+        self.assertTrue(self.db.claim_due_schedule(1, "default"))
+        self.assertFalse(self.db.claim_due_schedule(1, "default"))
+        self.assertEqual(self.db.get_due_schedules(), [])
+
     def test_export_to_csv(self):
         """Test exporting data to CSV."""
         self.db.save_analysis(1, self.sample_df, self.sample_stats, "2024-01-01 10:00:00")

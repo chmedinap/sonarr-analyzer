@@ -532,6 +532,29 @@ class HistoryDatabase:
             print(f"Error getting due schedules: {e}")
             return []
 
+    def claim_due_schedule(self, user_id: int, instance_name: str) -> bool:
+        """Move next_run forward if the schedule is due. True means this caller owns the run.
+
+        One UPDATE, so two sessions can never both claim the same run, and a
+        failed run waits for the next slot instead of retrying on every page load.
+        """
+        try:
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn = sqlite3.connect(self.db_path)
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE schedules
+                SET last_run=?, next_run=strftime('%Y-%m-%d %H:%M:%S', ?, '+' || frequency_hours || ' hours')
+                WHERE user_id=? AND instance_name=? AND enabled=1 AND next_run<=?
+            """, (now, now, user_id, instance_name, now))
+            claimed = cursor.rowcount == 1
+            conn.commit()
+            conn.close()
+            return claimed
+        except Exception as e:
+            print(f"Error claiming schedule: {e}")
+            return False
+
     def update_schedule_last_run(self, user_id: int, instance_name: str) -> None:
         try:
             conn = sqlite3.connect(self.db_path)

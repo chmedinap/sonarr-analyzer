@@ -60,7 +60,7 @@ class TestTokenManager(unittest.TestCase):
         success, msg = self.manager.save_token(1, "http://localhost:8989", "test_api_key_12345")
 
         self.assertTrue(success)
-        self.assertIn("saved successfully", msg)
+        self.assertIn("Token saved", msg)
 
     def test_load_token(self):
         """Test loading a saved token."""

@@ -154,7 +154,7 @@ Start App → Login Screen → Enter Credentials → Dashboard
 | Login | ✅ | ✅ |
 | Dashboard | ✅ | ✅ |
 | Configure Sonarr Instances | ✅ | ✅ |
-| Run Analysis | ✅ | ❌ |
+| Run Analysis | ✅ | ✅ |
 | View Current Results | ✅ | ✅ |
 | Episode Breakdown | ✅ | ✅ |
 | View Historical Data | ✅ | ✅ |
@@ -277,7 +277,7 @@ Sonarr Analyzer supports **passive scheduling**: analyses run automatically when
 
 ```bash
 # Install dependencies
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 # Run all tests
 pytest -v
