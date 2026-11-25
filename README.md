@@ -11,8 +11,8 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 
 ## 📋 Table of Contents
 
-- [What's New in v0.6](#-whats-new-in-v06-unreleased)
-- [What's New in v0.5](#-whats-new-in-v05-unreleased)
+- [What's New in v0.6](#-whats-new-in-v06)
+- [What's New in v0.5](#-whats-new-in-v05)
 - [What's New in v0.4](#-whats-new-in-v04)
 - [Prerequisites](#-prerequisites)
 - [Quick Start](#-quick-start-with-docker)
@@ -43,13 +43,14 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 
 ---
 
-## 🆕 What's New in v0.6 (unreleased)
+## 🆕 What's New in v0.6
 
+- **🐳 v0.6.1: safer, smaller image** — The master encryption key is no longer made world-readable on container start, privileges are dropped with `setpriv` (nothing downloaded at build time), single-stage build, Streamlit 1.67 and Pillow 13 (clears new known vulnerabilities)
 - **🖥️ Redesigned interface** — Denser "console" layout with no emoji: grouped navigation, an instance selector in the sidebar, a dashboard led by **disk runway** and **recoverable space**, savings-first analysis results, a forecast-first history page, and table-based instances, scheduler and users pages with dialogs. Light and dark themes follow your system (or Streamlit's settings menu)
 - **📅 Runway with re-encoding** — How many months re-encoding the candidates would add before the disks fill up
 - **🧾 More context per analysis** — Source (scheduled or manual, and by whom), duration, and the result of the last connection test per instance
 
-## 🆕 What's New in v0.5 (unreleased)
+## 🆕 What's New in v0.5
 
 - **⏰ Background scheduler** — Scheduled analyses run in a dedicated process, even when nobody has the app open. Failures are shown on the Scheduler page and no longer retry on every click
 - **👥 Single user type** — The read-only role is gone: every user manages their own instances, analyses and schedules. Users can be disabled and re-enabled
@@ -454,20 +455,20 @@ docker run -d --name sonarr-analyzer -p 9000:8501 \
 - **Architecture:** linux/amd64, linux/arm64
 - **User:** Non-root (UID 1000, appuser)
 - **Health Check:** Built-in Python-based check (no curl required)
-- **Privilege Drop:** `gosu` (GPG-verified, official Docker pattern)
+- **Privilege Drop:** `setpriv` (util-linux, already in the base image)
 
 ### Tags
 
 | Tag | Description |
 |-----|-------------|
 | `latest` | Latest published release |
-| `vX.Y.Z` | A specific release (e.g. `v0.4.0`) |
+| `vX.Y.Z` | A specific release (e.g. `v0.6.1`) |
 
-v0.5 and v0.6 are not published yet; to try them, [build from source](#-building-from-source).
+Published: `v0.6.1` (= `latest`), `v0.6.0`, and `v0.4.1` (last build of the old v0.4 code, before the v0.5 rewrite).
 
 ```bash
 docker pull martitoci/sonarr-analyzer:latest
-docker pull martitoci/sonarr-analyzer:v0.4.0
+docker pull martitoci/sonarr-analyzer:v0.6.1
 ```
 
 ---

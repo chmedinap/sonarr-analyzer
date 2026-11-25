@@ -1,6 +1,17 @@
 # Changelog
 
-## v0.6.0 (Unreleased)
+## v0.6.1 (2026-11-25)
+
+### Fixed
+- 🔧 The container entrypoint ran `chmod -R go+rX` on `/app/data` at every start, which made `.master.key` (the key that encrypts Sonarr API keys) readable by every user in the container; only ownership is fixed now
+- 🔧 Known vulnerabilities in Pillow 12 (pulled in by Streamlit): Streamlit 1.67, Pillow 13, pandas 3.1, NumPy 2.5.4, pyarrow 26
+
+### Changed
+- 🔄 Privileges are dropped with `setpriv` from the base image instead of downloading gosu and verifying it against a GPG keyserver at build time (a frequent cause of failed builds)
+- 🔄 Single-stage Docker build; added `.dockerignore` so `data/`, keys and `.git` never reach the build context
+- 🔄 `docker-compose.yml` no longer repeats environment variables the image already sets
+
+## v0.6.0 (2026-10-18)
 
 ### Added
 - ➕ Redesigned UI (design reference in `docs/design`): grouped sidebar navigation with the instance selector and a "last analysis" summary; dashboard with a 7-metric strip (incl. disk runway and recoverable space), top candidates / outliers / changes, mini forecast and schedules; analysis run panel with live progress and a single result line, savings-first tabs; forecast-first history with R² and runway range; Instances, Scheduler and Users as tables/cards with dialogs
@@ -15,7 +26,7 @@
 - 🔄 Schedules are edited in place (frequency and mode), and created from an "Add schedule" panel
 
 
-## v0.5.0 (Unreleased)
+## v0.5.0 (2026-10-18)
 
 > ⚠️ **Before upgrading, back up `/app/data`.** Databases are migrated automatically on first start. Former read-only users are **disabled** during the upgrade; re-enable them from 👥 User Management if they should keep access.
 
@@ -57,6 +68,11 @@
 - 🔧 Confirming deletion of one analysis could delete a different date
 - 🔧 A URL like `http://` was accepted as valid
 - 🔧 Changing your password updated your "last login" time
+
+## v0.4.1 (2026-11-24)
+Maintenance build of the v0.4 code, published separately; not part of the v0.5+ line, which already fixed the same issues.
+- 🔧 Scheduled analyses claimed atomically; read-only users could not see any data; deleted users stayed logged in
+- 🔄 Python 3.12, current dependencies, `setpriv`, master key kept private
 
 ## v0.4.0
 - ➕ Dashboard with key metrics and last-analysis comparison

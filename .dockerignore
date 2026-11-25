@@ -1,0 +1,13 @@
+# Keep secrets, local data and dev files out of the build context
+.git
+data/
+*.db
+*.key
+.env*
+.coverage
+.pytest_cache/
+__pycache__/
+.claude/
+.DS_Store
+images/
+tests/

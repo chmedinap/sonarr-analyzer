@@ -18,7 +18,7 @@ fi
 
 # Run scheduled analyses in a dedicated process so they fire even when nobody has the
 # web UI open. The Streamlit app then skips its own in-process scheduler thread.
-# Usage: start_scheduler [command prefix, e.g. "gosu appuser"] -- "$@"
+# Usage: start_scheduler [command prefix, e.g. "$DROP"] -- "$@"
 start_scheduler() {
     local prefix=()
     while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
@@ -50,18 +50,16 @@ if [ "$(id -u)" = "0" ]; then
         echo "    sudo chown -R 1000:1000 /path/to/data"
     }
 
-    # Set proper permissions (755 for directory, 644 for files)
-    chmod -R u+rwX,go+rX,go-w "$DATA_DIR" 2>/dev/null || {
-        echo "⚠️  Warning: Could not set permissions on $DATA_DIR"
-    }
-
     echo "✅ Permissions configured"
     echo "👤 Switching to appuser (UID 1000)..."
 
-    start_scheduler gosu appuser -- "$@"
+    # Only ownership is fixed above: a chmod would undo the 600 mode of .master.key
+    export HOME=/home/appuser
+    DROP=(setpriv --reuid=appuser --regid=appuser --init-groups)
 
-    # Drop privileges and run as appuser using gosu
-    exec gosu appuser "$@"
+    start_scheduler "${DROP[@]}" -- "$@"
+
+    exec "${DROP[@]}" "$@"
 else
     echo "👤 Running as appuser (UID $(id -u))"
 
