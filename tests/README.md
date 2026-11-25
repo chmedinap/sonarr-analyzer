@@ -1,6 +1,6 @@
 # Sonarr Analyzer Test Suite
 
-This directory contains comprehensive unit and integration tests for Sonarr Analyzer v0.3.
+This directory contains comprehensive unit and integration tests for Sonarr Analyzer v0.4.
 
 ## Test Coverage
 

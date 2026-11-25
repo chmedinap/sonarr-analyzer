@@ -1,20 +1,20 @@
-# Sonarr Analyzer v0.3
-# Python 3.10+
+# Sonarr Analyzer v0.4
+# Python 3.12
 
 # Web Framework
-streamlit==1.29.0
+streamlit==1.67.0
 
 # HTTP Requests
-requests==2.31.0
-urllib3==2.1.0
+requests==2.34.2
+urllib3==2.8.0
 
 # Data Processing
-pandas==2.1.4
-numpy==1.26.2
+pandas==3.1.1
+numpy==2.5.4
 
 # Visualization
-plotly==5.18.0
+plotly==7.1.0
 
 # Security & Encryption
-cryptography==41.0.7
-bcrypt==4.1.2
+cryptography==50.0.2
+bcrypt==5.0.0

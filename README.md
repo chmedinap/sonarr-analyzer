@@ -2,7 +2,7 @@
 
 [![Docker Hub](https://img.shields.io/docker/pulls/martitoci/sonarr-analyzer.svg)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
 [![Docker Image Size](https://img.shields.io/docker/image-size/martitoci/sonarr-analyzer/v0.4.0)](https://hub.docker.com/r/martitoci/sonarr-analyzer)
-[![Python Version](https://img.shields.io/badge/python-3.11-blue)](https://www.python.org/)
+[![Python Version](https://img.shields.io/badge/python-3.12-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 
 A web application built with Streamlit for analyzing and monitoring your Sonarr library. Track episode file sizes, detect outliers, compare historical analyses, forecast storage growth, and manage multiple Sonarr instances — all from a single, multi-user interface with role-based access control and encrypted credential storage.
@@ -384,11 +384,11 @@ docker run -d --name sonarr-analyzer -p 9000:8501 \
 
 ## 🐳 Docker Image Details
 
-- **Base Image:** python:3.11-slim
+- **Base Image:** python:3.12-slim
 - **Architecture:** linux/amd64, linux/arm64
 - **User:** Non-root (UID 1000, appuser)
 - **Health Check:** Built-in Python-based check (no curl required)
-- **Privilege Drop:** `gosu` (GPG-verified, official Docker pattern)
+- **Privilege Drop:** `setpriv` (included in the Debian base image, nothing downloaded at build time)
 
 ### Tags
 

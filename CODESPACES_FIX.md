@@ -1,5 +1,7 @@
 # 🔧 GitHub Codespaces Build Fix
 
+> **Superseded:** the image now drops privileges with `setpriv`, which ships in the Debian base image. gosu is no longer downloaded, so this build problem cannot occur. Kept for history.
+
 ## Problem
 
 Building the Docker image in GitHub Codespaces (or any Debian-based environment) failed with:

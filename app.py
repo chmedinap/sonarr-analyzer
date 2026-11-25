@@ -434,7 +434,7 @@ def show_dashboard_page():
             top5 = comparison.nlargest(5, "size_change_gb")[["series_title", "size_change_gb", "episodes_change", "status"]]
             top5["size_change_gb"] = top5["size_change_gb"].round(2)
             top5.columns = ["Series", "Size Change (GB)", "Episode Change", "Status"]
-            st.dataframe(top5, use_container_width=True)
+            st.dataframe(top5, width="stretch")
 
     st.markdown("---")
 
@@ -448,7 +448,7 @@ def show_dashboard_page():
             line=dict(color="#3498db", width=3), fill="tozeroy", fillcolor="rgba(52,152,219,0.1)"
         ))
         fig.update_layout(xaxis_title="Date", yaxis_title="Total Storage (GB)", height=350)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     # All analyses table
     st.subheader("📅 All Analyses")
@@ -458,7 +458,7 @@ def show_dashboard_page():
         disp["total_storage_gb"] = disp["total_storage_gb"].round(2)
         disp["mean_avg_size_mb"] = disp["mean_avg_size_mb"].round(2)
         disp.columns = ["Date", "Series", "Episodes", "Storage (GB)", "Avg MB/ep", "Outliers"]
-        st.dataframe(disp.sort_values("Date", ascending=False), use_container_width=True)
+        st.dataframe(disp.sort_values("Date", ascending=False), width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -725,7 +725,7 @@ def display_analysis_results():
         display_df.columns = base_names
         st.caption(f"Showing {len(display_df)} of {len(analysis_df)} series")
         st.dataframe(display_df.sort_values("Avg Size (MB)", ascending=False),
-                     use_container_width=True, height=400)
+                     width="stretch", height=400)
 
     # ------ TAB 2: Charts ------
     with tab2:
@@ -738,7 +738,7 @@ def display_analysis_results():
         ))
         fig.update_layout(xaxis_title="Average Size per Episode (MB)", height=600,
                           yaxis={"categoryorder": "total ascending"})
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
         if has_quality:
             st.subheader("Quality Breakdown")
@@ -753,14 +753,14 @@ def display_analysis_results():
                                  title="Series count by quality",
                                  color_discrete_sequence=px.colors.qualitative.Set2)
                 fig_pie.update_traces(textinfo="percent+label")
-                st.plotly_chart(fig_pie, use_container_width=True)
+                st.plotly_chart(fig_pie, width="stretch")
             with qc2:
                 fig_bar = px.bar(quality_stats, x="primary_quality", y="total_size_gb",
                                  title="Storage by quality (GB)", text=quality_stats["total_size_gb"].round(2),
                                  color="primary_quality", color_discrete_sequence=px.colors.qualitative.Set2)
                 fig_bar.update_traces(textposition="outside")
                 fig_bar.update_layout(showlegend=False, xaxis_title="", yaxis_title="GB")
-                st.plotly_chart(fig_bar, use_container_width=True)
+                st.plotly_chart(fig_bar, width="stretch")
 
     # ------ TAB 3: Episode Breakdown ------
     with tab3:
@@ -801,11 +801,11 @@ def display_analysis_results():
                                          annotation_text=f"Avg: {avg_mb:.0f} MB")
                         fig_ep.update_layout(xaxis_title="Episode", yaxis_title="Size (MB)",
                                              height=400, xaxis_tickangle=-45)
-                        st.plotly_chart(fig_ep, use_container_width=True)
+                        st.plotly_chart(fig_ep, width="stretch")
 
                         disp_eps = eps[["relative_path", "season_number", "quality", "size_mb"]].copy()
                         disp_eps.columns = ["File", "Season", "Quality", "Size (MB)"]
-                        st.dataframe(disp_eps, use_container_width=True, height=300)
+                        st.dataframe(disp_eps, width="stretch", height=300)
                     else:
                         st.info("No episode files found for this series.")
             else:
@@ -893,21 +893,21 @@ def show_history_page():
                             "total_storage_gb", "mean_avg_size_mb", "outlier_count"]].copy()
             disp["total_storage_gb"] = disp["total_storage_gb"].round(2)
             disp["mean_avg_size_mb"] = disp["mean_avg_size_mb"].round(2)
-            st.dataframe(disp, use_container_width=True)
+            st.dataframe(disp, width="stretch")
 
             fig = go.Figure()
             fig.add_trace(go.Scatter(x=trends["analysis_date"], y=trends["total_storage_gb"].round(2),
                                      mode="lines+markers", name="Total Storage (GB)",
                                      line=dict(color="#3498db", width=3)))
             fig.update_layout(xaxis_title="Date", yaxis_title="Total Storage (GB)", height=400)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
             fig2 = go.Figure()
             fig2.add_trace(go.Scatter(x=trends["analysis_date"], y=trends["mean_avg_size_mb"].round(2),
                                       mode="lines+markers", name="Mean Avg Size (MB)",
                                       line=dict(color="#2ecc71", width=3)))
             fig2.update_layout(xaxis_title="Date", yaxis_title="Mean Average Size (MB)", height=400)
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
 
     # ------ TAB 2: Compare Dates ------
     with tab2:
@@ -951,7 +951,7 @@ def show_history_page():
                         disp_comp[col] = disp_comp[col].fillna(0).astype(int)
                     st.dataframe(disp_comp[["series_title", "status", "episodes_change",
                                             "size_change_gb", "size_change_pct", "avg_size_change_mb"]],
-                                 use_container_width=True, height=400)
+                                 width="stretch", height=400)
 
                     top_changes = comparison_df.nlargest(10, "size_change_gb")
                     colors = ["#28a745" if x < 0 else "#dc3545" for x in top_changes["size_change_gb"]]
@@ -962,7 +962,7 @@ def show_history_page():
                     ))
                     fig.update_layout(xaxis_title="Size Change (GB)", height=500,
                                       yaxis={"categoryorder": "total ascending"})
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width="stretch")
 
                     csv = comparison_df.to_csv(index=False).encode("utf-8")
                     st.download_button("📥 Download Comparison CSV", csv,
@@ -999,7 +999,7 @@ def show_history_page():
                     fig.add_trace(go.Scatter(x=ts_avg["analysis_date"], y=ts_avg["avg_size_mb"].round(2),
                                              mode="lines+markers", name="Avg Size"), row=3, col=1)
                     fig.update_layout(height=900, showlegend=False)
-                    st.plotly_chart(fig, use_container_width=True)
+                    st.plotly_chart(fig, width="stretch")
                 else:
                     st.warning("No historical data for this series")
         else:
@@ -1019,21 +1019,21 @@ def show_history_page():
                                  title=f"Storage by quality ({latest_date[:10]})",
                                  color_discrete_sequence=px.colors.qualitative.Set3)
                 fig_pie.update_traces(textinfo="percent+label")
-                st.plotly_chart(fig_pie, use_container_width=True)
+                st.plotly_chart(fig_pie, width="stretch")
             with cc2:
                 fig_bar = px.bar(latest_codec, x="primary_quality", y="series_count",
                                  title="Series count by quality",
                                  color="primary_quality",
                                  color_discrete_sequence=px.colors.qualitative.Set3)
                 fig_bar.update_layout(showlegend=False, xaxis_title="")
-                st.plotly_chart(fig_bar, use_container_width=True)
+                st.plotly_chart(fig_bar, width="stretch")
 
             if len(codec_df["analysis_date"].unique()) > 1:
                 st.subheader("Quality Evolution Over Time")
                 fig_area = px.area(codec_df, x="analysis_date", y="total_size_gb",
                                    color="primary_quality", title="Storage (GB) by quality over time",
                                    color_discrete_sequence=px.colors.qualitative.Set3)
-                st.plotly_chart(fig_area, use_container_width=True)
+                st.plotly_chart(fig_area, width="stretch")
         else:
             st.info("No codec data available yet. Run an analysis to populate this view.")
 
@@ -1073,7 +1073,7 @@ def show_history_page():
                 line=dict(color="#e74c3c", width=2, dash="dash")
             ))
             fig_f.update_layout(xaxis_title="Date", yaxis_title="Total Storage (GB)", height=400)
-            st.plotly_chart(fig_f, use_container_width=True)
+            st.plotly_chart(fig_f, width="stretch")
 
             projected = y_pred[-1]
             growth = projected - y[-1]

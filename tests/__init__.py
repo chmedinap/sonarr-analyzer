@@ -1,5 +1,5 @@
 """
-Test suite for Sonarr Analyzer v0.3.
+Test suite for Sonarr Analyzer v0.4.
 
 Includes tests for:
 - User authentication and management
