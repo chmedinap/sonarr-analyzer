@@ -16,7 +16,7 @@ from pathlib import Path
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from sonarr_analyzer.auth import MAX_FAILED_ATTEMPTS, UserManager  # noqa: E402
+from sonarr_analyzer.auth import LOCKOUT_MINUTES, MAX_FAILED_ATTEMPTS, UserManager  # noqa: E402
 
 
 class TestUserManager(unittest.TestCase):
@@ -193,6 +193,23 @@ class TestUserManager(unittest.TestCase):
         conn.close()
 
         self.assertTrue(self.manager.authenticate("target", "password123")[0])
+
+    def test_lock_runs_out_on_its_own(self):
+        """5 failures lock the account at the 5th; once LOCKOUT_MINUTES pass, the right
+        password works again without anyone touching the database."""
+        self.manager.create_user("target", "password123")
+        self._fail("target", MAX_FAILED_ATTEMPTS)
+        later = datetime.now() + timedelta(minutes=LOCKOUT_MINUTES + 1)
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return later
+
+        with unittest.mock.patch("sonarr_analyzer.auth.datetime", Later):
+            success, _, msg = self.manager.authenticate("target", "password123")
+
+        self.assertTrue(success, msg)
 
     def test_successful_login_resets_failure_count(self):
         self.manager.create_user("target", "password123")

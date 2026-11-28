@@ -9,6 +9,7 @@ the dialog), so dialogs are tested for opening; their actions are tested directl
 import json
 import re
 import sqlite3
+import tomllib
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -610,3 +611,10 @@ def test_device_table_headers_are_all_titled(logged_in):
     captions = [c.value for c in logged_in.caption]
     assert "****" not in captions
     assert "**Actions**" in captions
+
+
+def test_errors_never_show_tracebacks_in_the_browser():
+    """Streamlit's default ("full") shows the traceback, file paths and code to anyone,
+    including visitors who aren't signed in. The full traceback still goes to the logs."""
+    config = tomllib.loads((Path(APP).parent / ".streamlit" / "config.toml").read_text())
+    assert config["client"]["showErrorDetails"] == "none"

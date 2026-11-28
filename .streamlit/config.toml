@@ -9,6 +9,12 @@ port = 8501
 [logger]
 hideWelcomeMessage = true
 
+# A generic message instead of the traceback: the default ("full") shows file paths, code and
+# database errors to anyone, including visitors who aren't signed in. The full traceback still
+# goes to the logs (docker logs).
+[client]
+showErrorDetails = "none"
+
 # "Dense console" theme (docs/design). Source Sans 3 / Source Code Pro are Streamlit's
 # default fonts, so no font keys are needed.
 [theme]
