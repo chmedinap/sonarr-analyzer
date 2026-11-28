@@ -185,3 +185,11 @@ Definition of Done de cada tarea (además de su Acceptance):
 
 - [x] `UserManager.authenticate` responde "User account is disabled" **antes** de comprobar la contraseña, así que revela que un usuario desactivado existe sin conocer su contraseña (web y API). Arreglo: comprobar la contraseña antes que `is_active`, en `auth.py`.
 - [ ] `outliers_table` titula la columna "MB/min" aunque, sin `mb_per_min`, muestra MB por episodio (la unidad se elige antes del fallback). Fijado tal cual en `tests/test_dashboard.py`; la API ya devuelve la métrica correcta.
+
+## Revisión de la rama (ponytail-review, 2026-11-27): los 6 hallazgos arreglados
+
+- [x] 1. Un error de base de datos al comprobar un token respondía 401 (las apps borran el token): ahora 500 (`17249e7`).
+- [x] 2. Detrás de un proxy, todos los clientes compartían la IP del proxy en el rate limit: `FORWARDED_ALLOW_IPS` documentado en `docker-compose.yml`, y falta en las docs del sitio, en la tarea 15 (`16a7f94`).
+- [x] 3. El rate limit guardaba para siempre las IPs que no volvían: se olvidan pasado un tope de 10 000 (`16a7f94`).
+- [x] 4. El login de la API devolvía el texto de las excepciones: ahora "Sign-in failed" (`4f39be8`).
+- [x] 5–6. `_num` duplicado y `API_PORT` en el módulo del healthcheck: limpiados (`dd86a56`).
