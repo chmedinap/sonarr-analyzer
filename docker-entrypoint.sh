@@ -79,6 +79,14 @@ setup_tls() {
     fi
 }
 
+# Streamlit's own banner is off (.streamlit/config.toml): it looked up the public IP
+announce_web() {
+    [ "$1" = "streamlit" ] || return 0
+    local scheme=http
+    [ -n "${STREAMLIT_SERVER_SSL_CERT_FILE:-}" ] && scheme=https
+    echo "🌐 Starting web app on port ${STREAMLIT_SERVER_PORT:-8501} (${scheme})..."
+}
+
 # Check if we're running as root (UID 0)
 if [ "$(id -u)" = "0" ]; then
     echo "🔐 Running as root - fixing permissions for bind mounts..."
@@ -103,6 +111,7 @@ if [ "$(id -u)" = "0" ]; then
     start_scheduler "${DROP[@]}" -- "$@"
     start_api "${DROP[@]}" -- "$@"
 
+    announce_web "$@"
     exec "${DROP[@]}" "$@"
 else
     echo "👤 Running as appuser (UID $(id -u))"
@@ -129,5 +138,6 @@ else
     start_api -- "$@"
 
     # Execute the main command
+    announce_web "$@"
     exec "$@"
 fi

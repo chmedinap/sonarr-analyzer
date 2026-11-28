@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.7.1 (unreleased)
+
+### Fixed
+- 🔧 On every start, Streamlit asked `checkip.amazonaws.com` for the server's public IP and printed it in the logs as an "External URL". That was an undeclared request to a third party, and it made the logs look as if the app were exposed to the internet. The banner is now off; the logs show "Starting web app on port 8501 (http|https)" instead
+
 ## v0.7.0 (2026-11-27)
 
 > Upgrading from v0.6 needs no manual steps: `users.db` gains two tables on first start. Map port **8502** if you will use the mobile apps.
