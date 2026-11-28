@@ -121,6 +121,6 @@ def test_api_key_never_follows_a_redirect_to_another_host():
     )
     responses.get("https://auth.example.com/login", json=[])
 
-    with pytest.raises(SonarrError, match="HTTP 302"):
+    with pytest.raises(SonarrError, match="redirected the request \\(HTTP 302\\)"):
         SonarrClient(BASE, "secret").get_series()
     assert [c.request.url for c in responses.calls] == [f"{BASE}/api/v3/series"]

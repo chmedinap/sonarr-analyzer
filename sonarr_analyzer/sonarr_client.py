@@ -134,6 +134,11 @@ class SonarrClient:
                 raise SonarrError("Endpoint not found: Check Sonarr URL and version")
             if response.status_code >= 500:
                 raise SonarrError(f"Sonarr server error: {response.status_code}")
+            if 300 <= response.status_code < 400:
+                raise SonarrError(
+                    f"Sonarr redirected the request (HTTP {response.status_code}): check the "
+                    "URL (http vs https, or a login proxy in front of Sonarr)"
+                )
             if not response.ok:
                 raise SonarrError(f"Unexpected response: HTTP {response.status_code}")
             body = self._read_body(response)
