@@ -76,8 +76,8 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Deps: 4
 
 ### Checkpoint: Auth
-- [ ] `curl` login → token → `/me` 200 → revocar en la web → `/me` 401
-- [ ] Cambiar la contraseña invalida todos los tokens
+- [x] `curl` login → token → `/me` 200 → revocar en la web → `/me` 401
+- [x] Cambiar la contraseña invalida todos los tokens
 - [ ] Revisión con el humano
 
 ## Phase 3: Read slice (desbloquea iOS y Android)
