@@ -504,13 +504,13 @@ docker run -d --name sonarr-analyzer -p 9000:8501 \
 | Tag | Description |
 |-----|-------------|
 | `latest` | Latest published release |
-| `vX.Y.Z` | A specific release (e.g. `v0.6.2`) |
+| `vX.Y.Z` | A specific release (e.g. `v0.7.0`) |
 
-Published: `v0.6.2` (= `latest`), `v0.6.1` and `v0.4.1` (last build of the old v0.4 code, before the v0.5 rewrite).
+Published: `v0.7.0` (= `latest`), `v0.6.2`, `v0.6.1` and `v0.4.1` (last build of the old v0.4 code, before the v0.5 rewrite).
 
 ```bash
 docker pull martitoci/sonarr-analyzer:latest
-docker pull martitoci/sonarr-analyzer:v0.6.2
+docker pull martitoci/sonarr-analyzer:v0.7.0
 ```
 
 ---

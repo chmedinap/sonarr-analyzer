@@ -179,13 +179,13 @@ Definition of Done de cada tarea (además de su Acceptance):
 ### Checkpoint: Complete
 - [x] Verde en local lo mismo que corre el CI: `pre-commit` completo, 298 tests, `pip-audit` sin vulnerabilidades y build de Docker
 - [x] Docs construyen (`npm run check` y `npm run build` en `sonarr-analyzer-web`, rama `feat/mobile-api-docs`: `e726dfa`, `43b6889`)
-- [ ] Listo para el tag `v0.7.0`, con revisión del humano
+- [x] Listo para el tag `v0.7.0`, con revisión del humano
 
 ### Al publicar v0.7.0 (lo decide el humano)
-- [ ] Push de `feat/mobile-api` y PR; con el CI en verde, merge a `main`
-- [ ] `CHANGELOG.md`: cambiar `(unreleased)` por la fecha; tag `v0.7.0` y push de la imagen (`v0.7.0` y `latest`)
-- [ ] README: la línea "Published: …" y el ejemplo de `docker pull` con la versión
-- [ ] Sitio: en `release-notes.md`, la fecha, el enlace a la release y el tag `v0.7.0` (= `latest`); en `src/consts.ts`, `VERSION = '0.7.0'` y `LATEST_FEATURE`; en `installation.mdx`, la lista "Published"; después, merge de `feat/mobile-api-docs`
+- [x] Push de `feat/mobile-api` y PR #1; con el CI en verde, merge a `main` (`5a1a876`). El CI encontró que los fixtures comparaban floats exactos, que difieren entre arm64 y amd64; arreglado antes del merge (`f3c6f37`)
+- [x] `CHANGELOG.md` fechado; tag `v0.7.0`; imagen `martitoci/sonarr-analyzer:v0.7.0` y `latest` (amd64 y arm64) en Docker Hub; release de GitHub v0.7.0
+- [x] README: la línea "Published: …" y el ejemplo de `docker pull` con la versión (PR #2)
+- [x] Sitio (PR #1 de `sonarr-analyzer-web`, merge `64be25a`): en `release-notes.md`, la fecha, el enlace a la release y el tag `v0.7.0` (= `latest`); en `src/consts.ts`, `VERSION = '0.7.0'` y `LATEST_FEATURE`; en `installation.mdx`, la lista "Published"; después, merge de `feat/mobile-api-docs`
 - [ ] Cuando salgan las apps: enlaces de TestFlight y APK en `mobile-app.md` del sitio
 
 ## Hallazgos fuera de alcance (anteriores a este trabajo, sin tocar)
