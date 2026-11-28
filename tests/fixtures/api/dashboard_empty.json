@@ -1,0 +1,37 @@
+{
+  "instance": "empty",
+  "latest_analysis": null,
+  "metrics": {
+    "series": null,
+    "series_delta": null,
+    "episodes": null,
+    "episodes_delta": null,
+    "storage_gb": null,
+    "storage_delta_gb": null,
+    "disk_free_gb": null,
+    "disk_total_gb": null,
+    "runway": {
+      "status": "unknown",
+      "days": null,
+      "date": null,
+      "earliest": null,
+      "latest": null
+    },
+    "runway_with_reencode_days": null,
+    "recoverable_gb": null,
+    "candidate_count": null,
+    "outliers": null,
+    "outliers_delta": null
+  },
+  "forecast": {
+    "points": [],
+    "gb_per_month": null,
+    "r_squared": null,
+    "capacity_gb": null,
+    "projection": []
+  },
+  "candidates": [],
+  "outliers": [],
+  "changes": [],
+  "schedule": null
+}

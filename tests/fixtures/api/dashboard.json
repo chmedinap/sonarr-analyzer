@@ -1,0 +1,121 @@
+{
+  "instance": "home",
+  "latest_analysis": {
+    "date": "2026-10-01T03:00:00+00:00",
+    "mode": "full",
+    "source": "scheduled",
+    "triggered_by": null,
+    "duration_s": 42.5
+  },
+  "metrics": {
+    "series": 3,
+    "series_delta": 0,
+    "episodes": 25,
+    "episodes_delta": 1,
+    "storage_gb": 118.0,
+    "storage_delta_gb": 9.0,
+    "disk_free_gb": 2040.0,
+    "disk_total_gb": 13000.0,
+    "runway": {
+      "status": "ok",
+      "days": 3405.0370370370315,
+      "date": "2036-01-27T03:53:19+00:00",
+      "earliest": "2036-01-25T12:40:04+00:00",
+      "latest": "2036-01-28T19:06:35+00:00"
+    },
+    "runway_with_reencode_days": 3450.103703703698,
+    "recoverable_gb": 27.0,
+    "candidate_count": 2,
+    "outliers": 1,
+    "outliers_delta": 0
+  },
+  "forecast": {
+    "points": [
+      {
+        "date": "2026-09-01T03:00:00+00:00",
+        "storage_gb": 100.0
+      },
+      {
+        "date": "2026-09-15T03:00:00+00:00",
+        "storage_gb": 109.0
+      },
+      {
+        "date": "2026-10-01T03:00:00+00:00",
+        "storage_gb": 118.0
+      }
+    ],
+    "gb_per_month": 18.235484467455652,
+    "r_squared": 0.9985207100591715,
+    "capacity_gb": 2158.0,
+    "projection": [
+      {
+        "date": "2026-10-01T03:00:00+00:00",
+        "storage_gb": 118.18639053254437
+      },
+      {
+        "date": "2036-01-27T03:53:19+00:00",
+        "storage_gb": 2158.1863905325445
+      }
+    ]
+  },
+  "candidates": [
+    {
+      "series_id": 1,
+      "title": "Alpha",
+      "codec": "H.264",
+      "quality": "Bluray-1080p",
+      "size_gb": 70.0,
+      "mb_per_min": 80.0,
+      "target_mb_per_min": 40.0,
+      "saving_gb": 25.0
+    },
+    {
+      "series_id": 3,
+      "title": "Gamma",
+      "codec": "H.264",
+      "quality": "HDTV-720p",
+      "size_gb": 28.0,
+      "mb_per_min": null,
+      "target_mb_per_min": 7.5,
+      "saving_gb": 2.0
+    }
+  ],
+  "outliers": [
+    {
+      "series_id": 1,
+      "title": "Alpha",
+      "codec": "H.264",
+      "metric": "mb_per_min",
+      "value": 80.0,
+      "times_avg": 1.6,
+      "z_score": 2.5,
+      "kind": "Old codec",
+      "why": "Re-encode to HEVC frees ~25 GB"
+    }
+  ],
+  "changes": [
+    {
+      "series_id": 1,
+      "title": "Alpha",
+      "status": "Grown",
+      "size_change_gb": 10.0,
+      "episodes_change": 0
+    },
+    {
+      "series_id": 3,
+      "title": "Gamma",
+      "status": "Shrunk",
+      "size_change_gb": -1.0,
+      "episodes_change": 1
+    }
+  ],
+  "schedule": {
+    "enabled": true,
+    "frequency_hours": 24,
+    "mode": "full",
+    "last_run": "2026-10-01T03:00:00+00:00",
+    "next_run": "2026-10-02T03:00:00+00:00",
+    "last_status": "ok",
+    "last_error": null
+  }
+}

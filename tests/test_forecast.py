@@ -49,10 +49,10 @@ def test_shrinking_library_never_fills():
 
 def test_free_space_runs_out():
     trend = fit_storage_trend(["2024-01-01", "2024-01-02", "2024-01-03"], [100, 110, 120])
-    when = trend.date_free_space_runs_out(50)  # 10 GB/day from the last analysis
+    when = trend.runway(50).date  # 10 GB/day from the last analysis
     assert abs(when - pd.Timestamp("2024-01-08")) < pd.Timedelta(seconds=1)
     shrinking = fit_storage_trend(["2024-01-01", "2024-01-02", "2024-01-03"], [3, 2, 1])
-    assert shrinking.date_free_space_runs_out(50) is None
+    assert shrinking.runway(50) is None
 
 
 def test_r_squared_and_runway_range():

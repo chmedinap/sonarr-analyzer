@@ -11,6 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from sonarr_analyzer.dashboard import fmt_size  # noqa: F401 (re-exported for the pages)
 from sonarr_analyzer.forecast import StorageTrend
 
 # Design tokens (light theme) for Plotly, which does not read the Streamlit theme
@@ -31,20 +32,6 @@ MODE_PILLS = {"Full": "blue", "Fast": "gray"}
 # ---------------------------------------------------------------------------
 # Formatting
 # ---------------------------------------------------------------------------
-
-
-def fmt_size(gb: Optional[float], signed: bool = False) -> str:
-    """GB under 1 TB, TB above (1 TB = 1024 GB, as the rest of the app)."""
-    if gb is None or pd.isna(gb):
-        return "—"
-    # ASCII "-": st.metric reads the delta's sign from its first character
-    sign = "+" if signed and gb > 0 else ("-" if gb < 0 else "")
-    value = abs(gb)
-    if value >= 1024:
-        text = f"{value / 1024:.2f} TB"
-    else:
-        text = f"{value:.0f} GB" if value >= 10 else f"{value:.1f} GB"
-    return f"{sign}{text}"
 
 
 def fmt_month(ts: Optional[pd.Timestamp]) -> str:

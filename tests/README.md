@@ -54,6 +54,18 @@ URL validation and HTTP error handling (mocked with `responses`).
 ### `test_scheduler.py`
 Atomic schedule claiming (including concurrent claims), failure recording, background thread.
 
+### `test_api.py`
+The mobile API contract: sign-in, pairing and logout, per-IP rate limit, the instances, Dashboard and series endpoints, isolation between users, no NaN or secrets in any response, and dates with the server's offset. Responses are compared with the contract examples in `fixtures/api/*.json`, which the apps copy; `UPDATE_API_FIXTURES=1 pytest tests/test_api.py` regenerates them.
+
+### `test_dashboard.py`
+Which candidates, outliers and changes the Dashboard lists (shared by the web tables and the API), with the web tables' output pinned.
+
+### `test_tls.py`
+The self-signed certificate: key created 0600, kept across restarts, names (SAN) and a fingerprint equal to `openssl`'s.
+
+### `test_healthcheck.py`
+The container healthcheck over http and https, with and without the API.
+
 ### `test_app.py`
 Streamlit `AppTest` tests driven through `st.navigation`: first run, login, every page (dashboard, analysis, history, scheduler, instances, users, profile), a full analysis against a mocked Sonarr, dialogs, logout and session invalidation.
 

@@ -54,15 +54,6 @@ class StorageTrend:
         days = (target_gb - self.intercept_gb) / self.slope_gb_per_day
         return self.start + pd.Timedelta(days=days)
 
-    def date_free_space_runs_out(self, free_gb: float) -> Optional[pd.Timestamp]:
-        """
-        When `free_gb` (measured at the last analysis) is used up at the current growth
-        rate, or None if storage is not growing.
-        """
-        if self.slope_gb_per_day <= 0:
-            return None
-        return self.last_date + pd.Timedelta(days=free_gb / self.slope_gb_per_day)
-
     def runway(self, free_gb: float) -> Optional[Runway]:
         """
         Time until `free_gb` (measured at the last analysis) runs out, with a likely

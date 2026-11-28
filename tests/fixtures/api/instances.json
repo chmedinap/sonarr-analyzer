@@ -1,0 +1,12 @@
+[
+  {
+    "name": "empty",
+    "last_status": null,
+    "last_checked_at": null
+  },
+  {
+    "name": "home",
+    "last_status": "ok",
+    "last_checked_at": "2026-10-01T03:05:00+00:00"
+  }
+]

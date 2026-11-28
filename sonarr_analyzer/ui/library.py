@@ -7,14 +7,9 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
-from sonarr_analyzer.analysis import (
-    METRIC_LABELS,
-    METRIC_PER_EPISODE,
-    METRIC_UNITS,
-    MIN_CANDIDATE_SAVING_GB,
-)
-from sonarr_analyzer.media import EFFICIENT_CODECS
-from sonarr_analyzer.overview import Overview, change_status
+from sonarr_analyzer import dashboard
+from sonarr_analyzer.analysis import METRIC_PER_EPISODE, METRIC_UNITS
+from sonarr_analyzer.overview import Overview
 from sonarr_analyzer.storage import HistoryDatabase
 from sonarr_analyzer.ui.components import fmt_month, fmt_months, fmt_size, signed_int
 
@@ -100,16 +95,12 @@ def latest_full_analysis(db: HistoryDatabase, user_id: int, instance: str, ov: O
 
 def candidates_table(df: Optional[pd.DataFrame], limit: Optional[int] = None) -> pd.DataFrame:
     columns = ["Series", "Codec", "Quality", "Size (GB)", "MB/min", "Target MB/min", "Saving (GB)"]
-    if df is None or "potential_savings_gb" not in df:
+    c = dashboard.candidates(df, limit)
+    if len(c) == 0:
         return pd.DataFrame(columns=columns)
-    title_col = "series_title" if "series_title" in df else "title"
-    c = df[df["potential_savings_gb"].fillna(0) >= MIN_CANDIDATE_SAVING_GB]
-    c = c.sort_values("potential_savings_gb", ascending=False)
-    if limit:
-        c = c.head(limit)
     return pd.DataFrame(
         {
-            "Series": c[title_col],
+            "Series": c["title"],
             "Codec": c.get("primary_codec", "Unknown"),
             "Quality": c.get("primary_quality", "Unknown"),
             "Size (GB)": c["total_size_gb"].round(1),
@@ -128,58 +119,30 @@ def outliers_table(
     columns = ["Series", "Codec", unit, "× avg", "Z", "Kind", "Why"]
     if df is None or len(df) == 0:
         return pd.DataFrame(columns=columns)
-    title_col = "series_title" if "series_title" in df else "title"
-    o = df[df["is_outlier"]].sort_values("z_score", ascending=False)
-    if limit:
-        o = o.head(limit)
-    if metric not in o:
-        metric = METRIC_PER_EPISODE
-    mean_value = mean_value or float(df[metric].mean() or 1)
-    codec = o.get("primary_codec", pd.Series("Unknown", index=o.index)).fillna("Unknown")
-    saving = o.get("potential_savings_gb", pd.Series(0.0, index=o.index)).fillna(0)
-    efficient = codec.isin(EFFICIENT_CODECS)
-
-    def why(i) -> str:
-        if efficient[i]:
-            return f"Already {codec[i]} — shrinking costs quality"
-        if saving[i] >= 0.1:
-            return f"Re-encode to HEVC frees ~{fmt_size(saving[i])}"
-        if codec[i] == "Unknown":
-            return "Codec unknown — run a full analysis"
-        return "Close to the reference size"
-
+    o = dashboard.outliers(df, metric, mean_value, limit)
     return pd.DataFrame(
         {
-            "Series": o[title_col],
-            "Codec": codec,
-            unit: o[metric].round(1),
-            "× avg": (o[metric] / mean_value).round(1),
+            "Series": o["title"],
+            "Codec": o["codec"],
+            unit: o["value"].round(1),
+            "× avg": o["times_avg"].round(1),
             "Z": o["z_score"].round(2),
-            "Kind": efficient.map({True: "High bitrate", False: "Old codec"}),
-            "Why": [why(i) for i in o.index],
+            "Kind": o["kind"],
+            "Why": o["why"],
         }
     )
 
 
 def changes_table(comparison: Optional[pd.DataFrame], limit: Optional[int] = None) -> pd.DataFrame:
     columns = ["Series", "Status", "Δ Size", "Δ Episodes"]
-    if comparison is None or len(comparison) == 0:
+    c = dashboard.changes(comparison, limit)
+    if len(c) == 0:
         return pd.DataFrame(columns=columns)
-    c = comparison.copy()
-    c["Status"] = c.apply(change_status, axis=1)
-    c = c[c["Status"] != "Unchanged"]
-    c = c.reindex(c["size_change_gb"].abs().sort_values(ascending=False).index)
-    if limit:
-        c = c.head(limit)
     return pd.DataFrame(
         {
             "Series": c["series_title"],
-            "Status": c["Status"],
+            "Status": c["change"],
             "Δ Size": c["size_change_gb"].map(lambda v: fmt_size(v, signed=True)),
             "Δ Episodes": c["episodes_change"].map(lambda v: f"{int(v):+d}"),
         }
     )
-
-
-def metric_label(metric: str) -> str:
-    return METRIC_LABELS.get(metric, METRIC_LABELS[METRIC_PER_EPISODE])

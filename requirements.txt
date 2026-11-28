@@ -22,3 +22,11 @@ plotly==7.1.0
 # Security & Encryption
 cryptography==50.0.2
 bcrypt==5.0.0
+
+# Mobile API (separate process on port 8502). uvicorn already comes with Streamlit;
+# pinned here because the entrypoint runs it directly
+fastapi==0.165.0
+uvicorn==0.54.0
+
+# QR code for pairing a mobile device (pure Python)
+segno==1.6.6

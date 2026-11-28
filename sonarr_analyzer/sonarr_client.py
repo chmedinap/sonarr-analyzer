@@ -110,7 +110,10 @@ class SonarrClient:
     def _get(self, endpoint: str, params: Optional[Dict] = None) -> Any:
         url = f"{self.base_url}/{endpoint}"
         try:
-            response = self.session.get(url, timeout=self.timeout, params=params, stream=True)
+            # No redirects: requests would resend X-Api-Key to whatever host they point at
+            response = self.session.get(
+                url, timeout=self.timeout, params=params, stream=True, allow_redirects=False
+            )
         except requests.exceptions.Timeout:
             raise SonarrError(f"Request timeout after {self.timeout}s") from None
         except (requests.exceptions.ConnectionError, requests.exceptions.RetryError) as e:
@@ -131,6 +134,11 @@ class SonarrClient:
                 raise SonarrError("Endpoint not found: Check Sonarr URL and version")
             if response.status_code >= 500:
                 raise SonarrError(f"Sonarr server error: {response.status_code}")
+            if 300 <= response.status_code < 400:
+                raise SonarrError(
+                    f"Sonarr redirected the request (HTTP {response.status_code}): check the "
+                    "URL (http vs https, or a login proxy in front of Sonarr)"
+                )
             if not response.ok:
                 raise SonarrError(f"Unexpected response: HTTP {response.status_code}")
             body = self._read_body(response)

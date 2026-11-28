@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 
 from sonarr_analyzer import auth, security, storage
 from sonarr_analyzer.auth import UserManager
+from sonarr_analyzer.db import migrate as db_migrate
 from sonarr_analyzer.security import TokenManager
 from sonarr_analyzer.storage import HistoryDatabase
 
@@ -235,3 +236,47 @@ def test_v04_roles_are_dropped_and_readonly_users_disabled(tmp_path):
     conn.close()
     assert "role" not in cols
     assert _user_version(db) == len(auth.MIGRATIONS)
+
+
+def _v06_users_db(path):
+    """users.db as v0.6 leaves it: the first three migrations and one user."""
+    db_migrate(path, auth.MIGRATIONS[:3])
+    hashed = bcrypt.hashpw(b"password123", bcrypt.gensalt(rounds=4)).decode()
+    _exec(
+        path,
+        "INSERT INTO users (username, password_hash, created_at) VALUES ('carol', ?, '2026-01-01')",
+        params=(hashed,),
+    )
+
+
+def _tables(path):
+    conn = sqlite3.connect(path)
+    names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    return names
+
+
+def test_v06_users_gain_token_tables_and_still_log_in(tmp_path):
+    db = tmp_path / "users.db"
+    _v06_users_db(db)
+
+    um = UserManager(str(db))
+
+    assert um.authenticate("carol", "password123")[0]
+    assert {"api_tokens", "pairing_codes"} <= _tables(db)
+    assert _user_version(db) == len(auth.MIGRATIONS)
+
+
+def test_v06_code_still_opens_a_v07_users_db(tmp_path):
+    """Rolling back to v0.6: its three migrations see a newer schema and change nothing."""
+    db = tmp_path / "users.db"
+    _v06_users_db(db)
+    um = UserManager(str(db))
+    um.create_api_token(um.get_user_by_username("carol")["id"], "phone")
+
+    db_migrate(db, auth.MIGRATIONS[:3])
+
+    assert _user_version(db) == len(auth.MIGRATIONS)
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT username FROM users").fetchall() == [("carol",)]
+    conn.close()

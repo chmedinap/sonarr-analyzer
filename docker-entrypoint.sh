@@ -37,6 +37,48 @@ start_scheduler() {
     ' &
 }
 
+# Run the mobile API (port 8502) in its own process, like the scheduler.
+# SONARR_ANALYZER_API=0 turns it off. Same usage as start_scheduler.
+start_api() {
+    local prefix=()
+    while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
+    shift
+    [ "$1" = "streamlit" ] || return 0
+    if [ "${SONARR_ANALYZER_API:-1}" = "0" ]; then
+        echo "📵 Mobile API disabled (SONARR_ANALYZER_API=0)"
+        return 0
+    fi
+
+    echo "📱 Starting mobile API on port 8502..."
+    # shortcut: one worker, because the login rate limit is in memory; a shared store would allow more
+    "${prefix[@]}" bash -c '
+        while true; do
+            uvicorn sonarr_analyzer.api:app --host 0.0.0.0 --port 8502 --proxy-headers
+            echo "⚠️  Mobile API exited (code $?), restarting in 10s..."
+            sleep 10
+        done
+    ' &
+}
+
+# HTTPS with a self-signed certificate (SONARR_ANALYZER_TLS=self-signed): create it as
+# appuser on first start and point Streamlit and uvicorn at it. Same usage as start_scheduler.
+setup_tls() {
+    local prefix=()
+    while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
+    shift
+    [ "$1" = "streamlit" ] || return 0
+    # Also validates SONARR_ANALYZER_TLS: an unknown value stops the container
+    "${prefix[@]}" python -m sonarr_analyzer.tls || exit 1
+    local mode
+    mode="$(echo ${SONARR_ANALYZER_TLS:-none})"
+    if [ "${mode,,}" = "self-signed" ]; then
+        export STREAMLIT_SERVER_SSL_CERT_FILE="$DATA_DIR/tls/cert.pem"
+        export STREAMLIT_SERVER_SSL_KEY_FILE="$DATA_DIR/tls/key.pem"
+        export UVICORN_SSL_CERTFILE="$DATA_DIR/tls/cert.pem"
+        export UVICORN_SSL_KEYFILE="$DATA_DIR/tls/key.pem"
+    fi
+}
+
 # Check if we're running as root (UID 0)
 if [ "$(id -u)" = "0" ]; then
     echo "🔐 Running as root - fixing permissions for bind mounts..."
@@ -57,7 +99,9 @@ if [ "$(id -u)" = "0" ]; then
     export HOME=/home/appuser
     DROP=(setpriv --reuid=appuser --regid=appuser --init-groups)
 
+    setup_tls "${DROP[@]}" -- "$@"
     start_scheduler "${DROP[@]}" -- "$@"
+    start_api "${DROP[@]}" -- "$@"
 
     exec "${DROP[@]}" "$@"
 else
@@ -80,7 +124,9 @@ else
 
     echo "✅ Data directory is writable"
 
+    setup_tls -- "$@"
     start_scheduler -- "$@"
+    start_api -- "$@"
 
     # Execute the main command
     exec "$@"
