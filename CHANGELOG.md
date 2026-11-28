@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.7.2 (2026-11-28)
 
 ### Security
 - 🔒 New usernames may only contain letters (any language), numbers, `.`, `_`, `-` and `@`, up to 64 characters. Usernames are shown to every user, and Markdown in one (e.g. `![x](https://…)`) made other users' browsers load an outside image when they opened Users, revealing their IP. Existing accounts keep their names, which are now shown literally
