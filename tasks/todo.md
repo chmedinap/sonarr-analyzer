@@ -183,5 +183,5 @@ Definition of Done de cada tarea (además de su Acceptance):
 
 ## Hallazgos fuera de alcance (anteriores a este trabajo, sin tocar)
 
-- [ ] `UserManager.authenticate` responde "User account is disabled" **antes** de comprobar la contraseña, así que revela que un usuario desactivado existe sin conocer su contraseña (web y API). Arreglo: comprobar la contraseña antes que `is_active`, en `auth.py`.
+- [x] `UserManager.authenticate` responde "User account is disabled" **antes** de comprobar la contraseña, así que revela que un usuario desactivado existe sin conocer su contraseña (web y API). Arreglo: comprobar la contraseña antes que `is_active`, en `auth.py`.
 - [ ] `outliers_table` titula la columna "MB/min" aunque, sin `mb_per_min`, muestra MB por episodio (la unidad se elige antes del fallback). Fijado tal cual en `tests/test_dashboard.py`; la API ya devuelve la métrica correcta.

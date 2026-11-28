@@ -147,6 +147,17 @@ class TestUserManager(unittest.TestCase):
         self.manager.set_active(blocked["id"], True)
         self.assertTrue(self.manager.authenticate("blocked", "password123")[0])
 
+    def test_disabled_account_is_not_revealed_without_its_password(self):
+        self.manager.create_user("keeper", "password123")
+        self.manager.create_user("blocked", "password123")
+        self.manager.set_active(self.manager.get_user_by_username("blocked")["id"], False)
+
+        _, _, wrong = self.manager.authenticate("blocked", "wrong-password")
+        _, _, unknown = self.manager.authenticate("nobody", "wrong-password")
+
+        self.assertEqual(wrong, "Invalid username or password")
+        self.assertEqual(wrong, unknown)
+
     def test_cannot_deactivate_last_active_user(self):
         self.manager.create_user("only", "password123")
         only = self.manager.get_user_by_username("only")

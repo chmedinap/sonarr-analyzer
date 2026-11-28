@@ -210,8 +210,6 @@ class UserManager:
                         None,
                         f"Too many failed attempts. Try again in {minutes + 1} minute(s)",
                     )
-                if not is_active:
-                    return False, None, "User account is disabled"
 
                 if not self._verify_password(password, password_hash):
                     failed += 1
@@ -225,6 +223,9 @@ class UserManager:
                         (failed, lock, user_id),
                     )
                     return False, None, "Invalid username or password"
+                # Only after the password: otherwise this reveals that a disabled account exists
+                if not is_active:
+                    return False, None, "User account is disabled"
 
                 conn.execute(
                     """
