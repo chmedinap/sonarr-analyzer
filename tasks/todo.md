@@ -193,3 +193,11 @@ Definition of Done de cada tarea (además de su Acceptance):
 - [x] 3. El rate limit guardaba para siempre las IPs que no volvían: se olvidan pasado un tope de 10 000 (`16a7f94`).
 - [x] 4. El login de la API devolvía el texto de las excepciones: ahora "Sign-in failed" (`4f39be8`).
 - [x] 5–6. `_num` duplicado y `API_PORT` en el módulo del healthcheck: limpiados (`dd86a56`).
+
+## Audit del repo (ponytail-audit, 2026-11-27): los 5 hallazgos arreglados
+
+- [x] 1. El bloqueo tras 5 contraseñas malas no aguantaba intentos en paralelo (20 comprobadas, cuenta sin bloquear): ahora el intento se cuenta de forma atómica antes de bcrypt; 100 en paralelo comprueban 5 (`592d350`).
+- [x] 2. `has_users()` devolvía `False` ante un error y mostraba "Create the first account": ahora lanza la excepción (`592d350`).
+- [x] 3. El login web mostraba el texto de las excepciones: ahora "Sign-in failed" en `authenticate`, para la web y la API (`592d350`).
+- [x] 4. La API key de Sonarr seguía las redirecciones hacia otros hosts: redirecciones desactivadas, con un error claro en los 3xx (`36c3496`, `ef354fb`).
+- [x] 5. Código sin uso borrado: `metric_label`, `date_free_space_runs_out`, `runway_gain_days` (`07c3c70`).
