@@ -132,7 +132,7 @@ Definition of Done de cada tarea (además de su Acceptance):
 
 ## Phase 5: Pairing
 
-- [ ] **Task 11: Códigos de un solo uso y `POST /auth/pair`** (S)
+- [x] **Task 11: Códigos de un solo uso y `POST /auth/pair`** (S)
   - Qué: `create_pairing_code` y `redeem_pairing_code` (hash, 5 min, un uso, crea el token); endpoint con el mismo rate limit que el login.
   - Acceptance:
     - Un código usado → 401; un código caducado (más de 5 min, con reloj simulado) → 401.

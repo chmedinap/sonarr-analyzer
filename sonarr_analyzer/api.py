@@ -158,6 +158,30 @@ def login(body: LoginRequest, request: Request, users: Users) -> Dict:
     return {"token": token, "user": {"id": user["id"], "username": user["username"]}}
 
 
+class PairRequest(BaseModel):
+    code: str = Field(max_length=200)
+    device_name: str = Field(default="", max_length=200)
+
+
+@app.post("/api/v1/auth/pair", status_code=201)
+def pair(body: PairRequest, request: Request, users: Users) -> Dict:
+    """Sign in with the one-time code from the QR in My profile."""
+    ip = _client_ip(request)
+    if login_limiter.blocked(ip):
+        logger.warning("API pairing from %s rate limited", ip)
+        raise HTTPException(status_code=429, detail="Too many failed attempts. Try again later")
+
+    paired = users.redeem_pairing_code(body.code, body.device_name)
+    if paired is None:
+        login_limiter.record_failure(ip)
+        logger.info("API pairing with an invalid code from %s", ip)
+        raise HTTPException(status_code=401, detail="Invalid or expired pairing code")
+
+    user, token = paired
+    logger.info("API pairing for %r from %s", user["username"], ip)
+    return {"token": token, "user": user}
+
+
 @app.delete("/api/v1/auth/token", status_code=204)
 def logout(user: CurrentUser, users: Users) -> Response:
     """Revoke the token used for this request."""

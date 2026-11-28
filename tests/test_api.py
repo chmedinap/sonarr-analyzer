@@ -162,6 +162,42 @@ def test_auth_logs_never_contain_secrets(client, users, caplog):
     assert "alice" in caplog.text  # events are logged, just not secrets
 
 
+def _pair(client, code, device_name="Paired phone"):
+    return client.post("/api/v1/auth/pair", json={"code": code, "device_name": device_name})
+
+
+def test_pairing_code_from_the_web_signs_in_once(client, users):
+    alice = users.get_user_by_username("alice")["id"]
+    code = users.create_pairing_code(alice)
+
+    response = _pair(client, code)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["user"] == {"id": alice, "username": "alice"}
+    assert client.get("/api/v1/me", headers=_bearer(body["token"])).status_code == 200
+    again = _pair(client, code)
+    assert again.status_code == 401
+    assert again.json()["detail"] == "Invalid or expired pairing code"
+
+
+def test_guessing_pairing_codes_is_rate_limited(client, users):
+    for _ in range(10):
+        assert _pair(client, "guess").status_code == 401
+    code = users.create_pairing_code(users.get_user_by_username("alice")["id"])
+    assert _pair(client, code).status_code == 429
+    assert _login(client).status_code == 429  # one budget for both ways in
+
+
+def test_pairing_logs_never_contain_the_code_or_token(client, users, caplog):
+    caplog.set_level("DEBUG")
+    code = users.create_pairing_code(users.get_user_by_username("alice")["id"])
+    token = _pair(client, code).json()["token"]
+    assert code not in caplog.text
+    assert token not in caplog.text
+    assert "alice" in caplog.text
+
+
 # --- read: instances and dashboard -------------------------------------------------------
 
 

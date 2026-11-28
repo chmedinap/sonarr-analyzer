@@ -28,6 +28,8 @@ TOKEN_PREFIX = "sa_"
 MAX_DEVICE_NAME = 100
 # last_used_at is rewritten at most this often, so authenticated requests rarely write
 LAST_USED_RESOLUTION = timedelta(minutes=5)
+# One-time codes shown as a QR in My profile
+PAIRING_CODE_LIFETIME = timedelta(minutes=5)
 
 # Schema as of migration 2. Later columns are added by their own migrations, so this
 # must not change: migration 2 rebuilds legacy tables with it.
@@ -104,6 +106,21 @@ MIGRATIONS = [
 
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _insert_token(conn: sqlite3.Connection, user_id: int, device_name: str) -> str:
+    """Store a new device token for `user_id` in the caller's transaction; returns it."""
+    name = (device_name or "").strip()[:MAX_DEVICE_NAME] or "Unknown device"
+    token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    conn.execute(
+        """
+        INSERT INTO api_tokens (user_id, device_name, token_hash, created_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        (user_id, name, _sha256(token), datetime.now().isoformat()),
+    )
+    logger.info("Device token created for user %s (%s)", user_id, name)
+    return token
 
 
 def _row_to_user(row) -> Dict:
@@ -356,26 +373,78 @@ class UserManager:
         Issue a token for one device of an active user. The value is returned once and
         only its sha256 is stored. None if the user does not exist or is inactive.
         """
-        name = (device_name or "").strip()[:MAX_DEVICE_NAME] or "Unknown device"
-        token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        try:
+            with connect(self.db_path) as conn:
+                if not self._is_active(conn, user_id):
+                    return None
+                return _insert_token(conn, user_id, device_name)
+        except Exception:
+            logger.exception("Error creating device token")
+            return None
+
+    @staticmethod
+    def _is_active(conn: sqlite3.Connection, user_id: int) -> bool:
+        row = conn.execute("SELECT is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+        return bool(row and row[0])
+
+    def create_pairing_code(self, user_id: int) -> Optional[str]:
+        """
+        A one-time code for adding a device by QR, valid PAIRING_CODE_LIFETIME. Only its
+        sha256 is stored. None for unknown or inactive users. Clears finished codes.
+        """
+        code = secrets.token_urlsafe(24)
+        now = datetime.now()
+        try:
+            with connect(self.db_path) as conn:
+                if not self._is_active(conn, user_id):
+                    return None
+                conn.execute(
+                    "DELETE FROM pairing_codes WHERE used_at IS NOT NULL OR expires_at <= ?",
+                    (now.isoformat(),),
+                )
+                conn.execute(
+                    "INSERT INTO pairing_codes (code_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                    (_sha256(code), user_id, (now + PAIRING_CODE_LIFETIME).isoformat()),
+                )
+            logger.info("Pairing code created for user %s", user_id)
+            return code
+        except Exception:
+            logger.exception("Error creating pairing code")
+            return None
+
+    def redeem_pairing_code(
+        self, code: Optional[str], device_name: str
+    ) -> Optional[Tuple[Dict, str]]:
+        """
+        Use a pairing code: returns ({id, username}, device token), or None if the code is
+        unknown, used, expired or its user is inactive. Marking it used and issuing the
+        token happen in one transaction, so a code can never be redeemed twice.
+        """
+        if not code:
+            return None
+        now = datetime.now().isoformat()
         try:
             with connect(self.db_path) as conn:
                 row = conn.execute(
-                    "SELECT is_active FROM users WHERE id = ?", (user_id,)
-                ).fetchone()
-                if not row or not row[0]:
-                    return None
-                conn.execute(
                     """
-                    INSERT INTO api_tokens (user_id, device_name, token_hash, created_at)
-                    VALUES (?, ?, ?, ?)
+                    SELECT u.id, u.username FROM pairing_codes p JOIN users u ON u.id = p.user_id
+                    WHERE p.code_hash = ? AND p.used_at IS NULL AND p.expires_at > ?
+                      AND u.is_active = 1
                     """,
-                    (user_id, name, _sha256(token), datetime.now().isoformat()),
+                    (_sha256(code), now),
+                ).fetchone()
+                if not row:
+                    return None
+                claimed = conn.execute(
+                    "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL",
+                    (now, _sha256(code)),
                 )
-            logger.info("Device token created for user %s (%s)", user_id, name)
-            return token
+                if claimed.rowcount != 1:
+                    return None
+                token = _insert_token(conn, row[0], device_name)
+            return {"id": row[0], "username": row[1]}, token
         except Exception:
-            logger.exception("Error creating device token")
+            logger.exception("Error redeeming pairing code")
             return None
 
     def user_for_token(self, token: Optional[str]) -> Optional[Dict]:
