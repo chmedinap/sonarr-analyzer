@@ -42,6 +42,23 @@ class TestUserManager(unittest.TestCase):
         self.assertTrue(user["is_active"])
         self.assertNotIn("role", user)
 
+    def test_usernames_cannot_carry_markdown(self):
+        """Usernames are shown to every user; Markdown in them would load images or links."""
+        for name in (
+            "![x](http://evil.example/p.png)",
+            "[click](http://evil)",
+            "bob smith",
+            "a*b*c",
+        ):
+            success, msg = self.manager.create_user(name, "password123")
+            self.assertFalse(success, name)
+            self.assertIn("letters, numbers", msg)
+
+    def test_usernames_allow_any_letters_digits_and_email_shapes(self):
+        for name in ("josé", "ana.maría-2", "user_1", "me@example.com"):
+            success, msg = self.manager.create_user(name, "password123")
+            self.assertTrue(success, f"{name}: {msg}")
+
     def test_password_too_short(self):
         success, msg = self.manager.create_user("test", "short")
         self.assertFalse(success)

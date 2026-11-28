@@ -48,6 +48,16 @@ app = FastAPI(
 )
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Responses carry tokens and private data: never sniffed, framed or cached."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @lru_cache(maxsize=1)
 def get_user_manager() -> UserManager:
     return UserManager(config.users_db_path())

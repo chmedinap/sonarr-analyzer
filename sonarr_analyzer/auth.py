@@ -5,6 +5,7 @@ Every user has full access to their own Sonarr instances and history.
 
 import hashlib
 import logging
+import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta
@@ -19,6 +20,8 @@ from sonarr_analyzer.db import connect, ensure_parent_dir, migrate, rebuild_tabl
 logger = logging.getLogger(__name__)
 
 MIN_PASSWORD_LENGTH = 8
+# Usernames are shown to every user as Markdown: no symbols that could make links or images
+USERNAME_RE = re.compile(r"[\w.@-]{3,64}")
 # bcrypt only uses the first 72 bytes of a password (and bcrypt >= 5 rejects longer ones)
 MAX_PASSWORD_BYTES = 72
 MAX_FAILED_ATTEMPTS = 5
@@ -187,6 +190,12 @@ class UserManager:
                 return False, "Username and password cannot be empty"
             if len(username) < 3:
                 return False, "Username must be at least 3 characters"
+            if not USERNAME_RE.fullmatch(username):
+                return (
+                    False,
+                    "Usernames may only contain letters, numbers, '.', '_', '-' and '@' "
+                    "(at most 64 characters)",
+                )
             error = _validate_password(password)
             if error:
                 return False, error

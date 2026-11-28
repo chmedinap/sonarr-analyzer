@@ -42,6 +42,15 @@ services:
 
     restart: unless-stopped
 
+    # Keep logs bounded: they hold client IPs and usernames of failed sign-ins, and the
+    # health check adds a line every 30 s. Without this, Docker's default driver on Linux
+    # (json-file) keeps them forever.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
     healthcheck:
       # Web app and mobile API, over https when SONARR_ANALYZER_TLS=self-signed
       test: ["CMD", "python", "-m", "sonarr_analyzer.healthcheck"]

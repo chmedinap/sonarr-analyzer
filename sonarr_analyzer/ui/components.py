@@ -4,6 +4,7 @@ tables, cross-page links and the forecast chart. Colours follow the theme in
 .streamlit/config.toml (design: docs/design).
 """
 
+import re
 from datetime import datetime
 from typing import Dict, List, Optional, Sequence
 
@@ -32,6 +33,12 @@ MODE_PILLS = {"Full": "blue", "Fast": "gray"}
 # ---------------------------------------------------------------------------
 # Formatting
 # ---------------------------------------------------------------------------
+
+
+def literal(text: str) -> str:
+    """Escape Markdown, so text people typed (usernames, device names) can't become links
+    or images when shown with st.markdown."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~$])", r"\\\1", str(text))
 
 
 def fmt_month(ts: Optional[pd.Timestamp]) -> str:
