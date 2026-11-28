@@ -21,6 +21,10 @@ services:
       # volume (the mobile apps pin its fingerprint, shown in the logs and in My profile)
       # - SONARR_ANALYZER_TLS=self-signed
       # - SONARR_ANALYZER_TLS_HOSTNAMES=nas.local,192.168.1.10
+      # Behind a reverse proxy: its IP, so the mobile API sees each client's real IP.
+      # Without it every client looks like the proxy and 10 failed sign-ins from anyone
+      # block sign-in for everybody for 10 minutes. Never "*" if port 8502 is exposed.
+      # - FORWARDED_ALLOW_IPS=172.18.0.2
 
     # Persistent data volume for:
     # - User database (users.db)

@@ -127,6 +127,33 @@ def test_rate_limit_window_expires(client, users, monkeypatch):
     assert _login(client).status_code == 201
 
 
+def test_limiter_forgets_ips_that_never_come_back(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(api.time, "monotonic", lambda: now[0])
+    limiter = api.FailureLimiter(max_failures=2, window_s=60, max_tracked_ips=100)
+
+    for i in range(100):
+        limiter.record_failure(f"2001:db8::{i}")  # one try each, never seen again
+    now[0] += 61
+    for i in range(50):
+        limiter.record_failure(f"2001:db8:1::{i}")
+
+    assert len(limiter._failures) <= 100
+
+
+def test_limiter_keeps_ips_still_inside_the_window(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(api.time, "monotonic", lambda: now[0])
+    limiter = api.FailureLimiter(max_failures=2, window_s=60, max_tracked_ips=3)
+    limiter.record_failure("attacker")
+    limiter.record_failure("attacker")
+
+    for i in range(10):
+        limiter.record_failure(f"other-{i}")
+
+    assert limiter.blocked("attacker")
+
+
 def test_missing_or_invalid_token_is_401(client, users):
     missing = client.get("/api/v1/me")
     assert missing.status_code == 401

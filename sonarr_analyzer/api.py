@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 API_VERSION = 1
 MAX_FAILURES = 10
 FAILURE_WINDOW_S = 10 * 60
+# Past this many IPs, forget those whose last failure is outside the window
+MAX_TRACKED_IPS = 10_000
 TOP_ROWS = 5  # as many as the web Dashboard shows
 PROJECTION_DAYS_WITHOUT_RUNWAY = 182
 INSTANCE_STATUS = {"connected": "ok", "unreachable": "error"}
@@ -67,9 +69,15 @@ class FailureLimiter:
     shortcut: per process, so uvicorn must run one worker; use a shared store to scale out
     """
 
-    def __init__(self, max_failures: int = MAX_FAILURES, window_s: float = FAILURE_WINDOW_S):
+    def __init__(
+        self,
+        max_failures: int = MAX_FAILURES,
+        window_s: float = FAILURE_WINDOW_S,
+        max_tracked_ips: int = MAX_TRACKED_IPS,
+    ):
         self.max_failures = max_failures
         self.window_s = window_s
+        self.max_tracked_ips = max_tracked_ips
         self._failures: Dict[str, Deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
@@ -91,6 +99,11 @@ class FailureLimiter:
         with self._lock:
             now = time.monotonic()
             self._recent(ip, now).append(now)
+            if len(self._failures) > self.max_tracked_ips:
+                # IPs that failed once and never came back (e.g. rotating IPv6 addresses)
+                stale = [i for i, f in self._failures.items() if now - f[-1] > self.window_s]
+                for i in stale:
+                    del self._failures[i]
 
 
 login_limiter = FailureLimiter()
