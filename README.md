@@ -11,6 +11,7 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 
 ## 📋 Table of Contents
 
+- [What's New in v0.7](#-whats-new-in-v07)
 - [What's New in v0.6](#-whats-new-in-v06)
 - [What's New in v0.5](#-whats-new-in-v05)
 - [What's New in v0.4](#-whats-new-in-v04)
@@ -24,6 +25,7 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 - [My Profile](#-my-profile)
 - [Multi-Instance Support](#-multi-instance-support)
 - [Token Security](#-token-security)
+- [Mobile Apps](#-mobile-apps)
 - [Running Your First Analysis](#-running-your-first-analysis)
 - [Historical Data](#-using-historical-data)
 - [Scheduled Analysis](#-scheduled-analysis)
@@ -42,6 +44,13 @@ A web application built with Streamlit for analyzing and monitoring your Sonarr 
 - [Quick Commands Reference](#-quick-commands-reference)
 
 ---
+
+## 🆕 What's New in v0.7
+
+- **📱 Mobile API** — A read-only JSON API on port 8502 for the upcoming iOS and Android apps: the Dashboard and series details, from saved history
+- **🔗 Pair a phone with a QR code** — **My profile → Add mobile device** shows a one-time code; each phone gets its own token, which you can revoke from **My profile → Mobile devices**
+- **🔒 HTTPS without a reverse proxy** — `SONARR_ANALYZER_TLS=self-signed` generates a certificate and serves the web app and the API over HTTPS; the apps pin its fingerprint
+- **🛡️ Sign-in hardening** — The lockout now holds against parallel guesses, disabled accounts are not revealed, and requests to Sonarr no longer follow redirects (which could leak its API key)
 
 ## 🆕 What's New in v0.6
 
@@ -103,6 +112,7 @@ docker pull martitoci/sonarr-analyzer:latest
 docker run -d \
   --name sonarr-analyzer \
   -p 8501:8501 \
+  -p 8502:8502 \
   -e TZ=America/New_York \
   -v sonarr-data:/app/data \
   --restart unless-stopped \
@@ -122,6 +132,7 @@ services:
     container_name: sonarr-analyzer
     ports:
       - "8501:8501"
+      - "8502:8502"  # mobile API; omit if you don't use the apps
     volumes:
       - sonarr-data:/app/data
     restart: unless-stopped
@@ -200,7 +211,7 @@ After **5 failed logins** in a row an account is locked for **5 minutes**. Reset
 
 ## 🙍 My Profile
 
-**Settings → My profile** lets each user change their own password (the current password is required).
+**Settings → My profile** lets each user change their own password (the current password is required) and manage their [mobile devices](#-mobile-apps): add one with a QR code, see when each was last used, and revoke it. Changing your password signs out all your devices.
 
 ---
 
@@ -244,6 +255,28 @@ Any user can point the app at any URL, so the server will make requests on their
 
 ✅ Use strong passwords · Back up your data volume · Use HTTPS behind a reverse proxy  
 ❌ Don't share the master key · Don't expose port 8501 directly to the internet
+
+---
+
+## 📱 Mobile Apps
+
+Native iOS and Android apps are in development. They read the same Dashboard as the web app (metrics, forecast, top candidates, outliers and changes, plus a series' detail) through the **mobile API** on port **8502**. They are read-only and never see your Sonarr URL or API key.
+
+### Prepare the server
+
+1. Map port 8502 (`-p 8502:8502`, or the line in `docker-compose.yml`).
+2. Make the API reachable over **HTTPS** (the apps refuse plain HTTP), in one of two ways:
+   - **Reverse proxy** (Caddy, Traefik, Nginx Proxy Manager…) with a public certificate: route `/api` to port 8502, set `SONARR_ANALYZER_PUBLIC_URL` to the proxy's address and `FORWARDED_ALLOW_IPS` to the proxy's IP.
+   - **Self-signed certificate**: set `SONARR_ANALYZER_TLS=self-signed` (add your LAN name or IP with `SONARR_ANALYZER_TLS_HOSTNAMES`). The web app also moves to HTTPS; your browser will warn once about the certificate.
+
+To use the apps away from home without opening ports, a VPN such as Tailscale or WireGuard works with either option.
+
+### Pair a phone
+
+- **QR code:** in **My profile → Add mobile device**, check the server address and scan the code with the app. The code is valid for 5 minutes and works once.
+- **Address and password:** enter the server address and sign in. With a self-signed certificate the app shows its fingerprint first: compare it with the one in **My profile → Mobile devices** (also printed in the container logs).
+
+Each phone gets its own token. Revoke it from **My profile → Mobile devices**; changing your password signs out all your devices.
 
 ---
 
@@ -347,6 +380,7 @@ docker run --rm -v "$PWD":/src -w /src python:3.12-slim \
 | `tokens.db` | Per-user, per-instance Sonarr credentials | ✅ Fernet encrypted |
 | `.master.key` | Master encryption key | Keep this safe! |
 | `sonarr_history.db` | Historical analyses, per-series savings and schedules | No |
+| `tls/cert.pem`, `tls/key.pem` | Self-signed HTTPS certificate (only with `SONARR_ANALYZER_TLS=self-signed`) | Key readable only by the app |
 
 ### Backup
 
@@ -436,6 +470,11 @@ Z-Score = (Value − Mean) / Std Deviation
 | `SONARR_ANALYZER_SCHEDULER_POLL` | `60` | Seconds between checks for due schedules |
 | `SONARR_ANALYZER_SCHEDULER` | `1` | Set to `0` to disable the in-app scheduler thread (the Docker entrypoint does this because it runs a dedicated process) |
 | `SONARR_ANALYZER_ALLOWED_HOSTS` | *(empty: any host)* | Comma-separated Sonarr hosts (`host` or `host:port`) the app may connect to |
+| `SONARR_ANALYZER_API` | `1` | Set to `0` to not run the mobile API (port 8502) |
+| `SONARR_ANALYZER_TLS` | `none` | `self-signed` serves the web app and the API over HTTPS with a generated certificate |
+| `SONARR_ANALYZER_TLS_HOSTNAMES` | *(empty)* | Extra names or IPs for the self-signed certificate, comma-separated (e.g. `nas.local,192.168.1.10`) |
+| `SONARR_ANALYZER_PUBLIC_URL` | *(empty)* | The API address the phones use, pre-filled in the QR dialog (e.g. `https://sonarr-analyzer.example.com`) |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | IPs of reverse proxies the API trusts for the client address (read by uvicorn). Set it to your proxy's IP; never `*` if port 8502 is exposed |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `TZ` | `UTC` | Time zone for dates in the UI, logs and schedules (e.g. `America/New_York`) |
 
@@ -568,6 +607,9 @@ sonarr_analyzer/
   storage.py, db.py         # History database and schema migrations
   auth.py, security.py      # Users (bcrypt, lockout) and encrypted Sonarr credentials
   scheduler.py              # Scheduled analyses (thread or `python -m sonarr_analyzer.scheduler`)
+  dashboard.py              # Which candidates, outliers and changes the Dashboard lists (web and API)
+  api.py                    # Mobile API (FastAPI, port 8502)
+  tls.py, healthcheck.py    # Self-signed certificate and the container healthcheck
   config.py                 # Environment variables
   ui/                       # Shared components, session state and one module per page
 tests/                      # pytest suite (see tests/README.md)

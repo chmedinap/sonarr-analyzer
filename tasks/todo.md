@@ -155,7 +155,7 @@ Definition of Done de cada tarea (además de su Acceptance):
 
 ## Phase 6: Docs & release (en inglés)
 
-- [ ] **Task 13: CHANGELOG, README y versión 0.7.0** (S)
+- [x] **Task 13: CHANGELOG, README y versión 0.7.0** (S)
   - Acceptance: `__version__ = "0.7.0"`; `## v0.7.0` con Added/Changed/Security según el spec; el README tiene la sección "Mobile apps" (puerto 8502, `SONARR_ANALYZER_TLS`, enlace a las docs).
   - Verify: `/health` devuelve `0.7.0`; revisión de lectura.
   - Files: `sonarr_analyzer/__init__.py`, `CHANGELOG.md`, `README.md`
