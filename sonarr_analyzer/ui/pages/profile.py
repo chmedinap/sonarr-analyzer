@@ -113,7 +113,9 @@ def _mobile_devices(user) -> None:
         st.caption("No devices yet.")
         return
     with st.container(border=True):
-        for col, label in zip(st.columns(DEVICE_WIDTHS), ["Device", "Added", "Last used", ""]):
+        for col, label in zip(
+            st.columns(DEVICE_WIDTHS), ["Device", "Added", "Last used", "Actions"]
+        ):
             col.caption(f"**{label}**")
         for device in devices:
             cols = st.columns(DEVICE_WIDTHS, vertical_alignment="center")

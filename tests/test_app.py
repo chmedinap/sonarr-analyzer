@@ -601,3 +601,12 @@ def test_profile_shows_the_certificate_fingerprint_with_self_signed_tls(
     _go(logged_in, "profile")
 
     assert tls.grouped(tls.fingerprint(cert)) in _texts(logged_in)
+
+
+def test_device_table_headers_are_all_titled(logged_in):
+    """An empty bold caption ("****") renders as a horizontal rule in the header row."""
+    resources.get_user_manager().create_api_token(_uid(logged_in), "phone")
+    _go(logged_in, "profile")
+    captions = [c.value for c in logged_in.caption]
+    assert "****" not in captions
+    assert "**Actions**" in captions

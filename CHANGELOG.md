@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- 🔧 The Mobile devices table in My profile showed a horizontal line instead of a title over its last column; it now reads "Actions", like the Instances and Users tables
+
 ## v0.7.1 (2026-11-27)
 
 ### Fixed
