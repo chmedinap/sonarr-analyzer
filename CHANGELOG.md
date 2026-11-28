@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- 🔒 Errors no longer show their traceback in the browser. Streamlit's default displayed file paths, source code and database errors to anyone, including visitors who weren't signed in (for example when `users.db` couldn't be opened). The page now shows a generic message; the full traceback is still in `docker logs`
+
 ### Fixed
 - 🔧 The Mobile devices table in My profile showed a horizontal line instead of a title over its last column; it now reads "Actions", like the Instances and Users tables
 
