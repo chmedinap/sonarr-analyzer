@@ -25,10 +25,11 @@ Historias:
 ## Tech Stack
 
 - Python 3.12, la misma imagen de Docker (`python:3.12-slim-trixie`).
-- **Nuevo (runtime):** `fastapi` y `uvicorn` (sin el extra `[standard]`, para que no compile nada), más
-  `segno` (QR en Python puro, sin dependencias). Versiones exactas fijadas en `requirements.txt` al implementar,
-  con wheels para amd64/arm64 (el Dockerfile usa `--only-binary=:all:`).
-- **Nuevo (dev):** `httpx`, que necesita `fastapi.testclient`.
+- **Nuevo (runtime):** `fastapi==0.165.0` (trae `pydantic` 2.14) y `segno==1.6.6` (QR en Python puro).
+  `uvicorn==0.54.0` y `starlette` 1.10 ya llegaban con Streamlit 1.67; uvicorn se fija igual porque el
+  entrypoint lo ejecuta directamente (sin el extra `[standard]`). Todo con wheels para amd64/arm64
+  (el Dockerfile usa `--only-binary=:all:`).
+- **Nuevo (dev):** `httpx2==2.16.2` para `fastapi.testclient` (Starlette 1.x depreca `httpx` simple).
 - Ya instalados y reutilizados: `cryptography` (cert autofirmado), `bcrypt`, `pandas`, SQLite vía `sonarr_analyzer.db`.
 
 ## Diseño

@@ -20,7 +20,7 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/dashboard.py`, `sonarr_analyzer/ui/library.py`, `tests/test_dashboard.py`
   - Deps: —
 
-- [ ] **Task 2: Dependencias y esqueleto de la API con `/health`** (S)
+- [x] **Task 2: Dependencias y esqueleto de la API con `/health`** (S)
   - Qué: fijar `fastapi`, `uvicorn` y `segno` en `requirements.txt` y `httpx` en `requirements-dev.txt`. `api.py` con `openapi_url="/api/v1/openapi.json"`, docs desactivadas y `GET /api/v1/health` → `{server_version, api_version: 1, tls}`.
   - Acceptance:
     - `pip install -r requirements-dev.txt && pip check` limpio, con Streamlit 1.67 intacto.

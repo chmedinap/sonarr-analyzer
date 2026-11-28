@@ -5,6 +5,7 @@
 pytest==9.1.1
 pytest-cov==7.1.0
 responses==0.26.3
+httpx2==2.16.2  # fastapi.testclient (Starlette 1.x deprecates plain httpx)
 
 # Linting / formatting (hook versions are pinned in .pre-commit-config.yaml)
 pre-commit==4.6.2
