@@ -3,6 +3,7 @@ Unit tests for authentication module.
 Tests user creation, login, password hashing, activation and deletion.
 """
 
+import hashlib
 import os
 import sqlite3
 import sys
@@ -216,6 +217,141 @@ class TestUserManager(unittest.TestCase):
         success, msg = self.manager.create_user("longpw", "é" * 37)  # 74 bytes
         self.assertFalse(success)
         self.assertIn("72 bytes", msg)
+
+
+class TestApiTokens(unittest.TestCase):
+    """Device tokens for the mobile API (spec/SPEC-mobile-api.md, api-auth)."""
+
+    def setUp(self):
+        self.test_db = "test_tokens_temp.db"
+        self.manager = UserManager(self.test_db)
+        self.manager.create_user("alice", "password123")
+        self.manager.create_user("bob", "password123")
+        self.alice = self.manager.get_user_by_username("alice")["id"]
+        self.bob = self.manager.get_user_by_username("bob")["id"]
+
+    def tearDown(self):
+        if os.path.exists(self.test_db):
+            os.remove(self.test_db)
+
+    def _rows(self, sql):
+        conn = sqlite3.connect(self.test_db)
+        rows = conn.execute(sql).fetchall()
+        conn.close()
+        return rows
+
+    def test_token_identifies_its_user(self):
+        token = self.manager.create_api_token(self.alice, "Alice's iPhone")
+
+        self.assertTrue(token.startswith("sa_"))
+        user = self.manager.user_for_token(token)
+        self.assertEqual(user["id"], self.alice)
+        self.assertEqual(user["username"], "alice")
+        self.assertIn("token_id", user)
+
+    def test_only_the_sha256_of_the_token_is_stored(self):
+        token = self.manager.create_api_token(self.alice, "phone")
+
+        (stored,) = self._rows("SELECT token_hash FROM api_tokens")
+        self.assertEqual(stored[0], hashlib.sha256(token.encode()).hexdigest())
+        everything = repr(self._rows("SELECT * FROM api_tokens"))
+        self.assertNotIn(token, everything)
+
+    def test_unknown_or_empty_token_is_rejected(self):
+        self.manager.create_api_token(self.alice, "phone")
+        self.assertIsNone(self.manager.user_for_token("sa_not-a-real-token"))
+        self.assertIsNone(self.manager.user_for_token(""))
+        self.assertIsNone(self.manager.user_for_token(None))
+
+    def test_no_token_for_unknown_or_inactive_user(self):
+        self.assertIsNone(self.manager.create_api_token(9999, "phone"))
+        self.manager.set_active(self.bob, False)
+        self.assertIsNone(self.manager.create_api_token(self.bob, "phone"))
+
+    def test_device_name_is_trimmed_and_bounded(self):
+        self.manager.create_api_token(self.alice, "  " + "x" * 300 + "  ")
+        self.manager.create_api_token(self.alice, "   ")
+        names = sorted(t["device_name"] for t in self.manager.list_api_tokens(self.alice))
+        self.assertEqual(names, ["Unknown device", "x" * 100])
+
+    def test_list_shows_only_own_tokens_without_secrets(self):
+        self.manager.create_api_token(self.alice, "Alice phone")
+        self.manager.create_api_token(self.bob, "Bob phone")
+
+        tokens = self.manager.list_api_tokens(self.alice)
+        self.assertEqual([t["device_name"] for t in tokens], ["Alice phone"])
+        self.assertEqual(set(tokens[0]), {"id", "device_name", "created_at", "last_used_at"})
+
+    def test_revoke_own_token(self):
+        token = self.manager.create_api_token(self.alice, "phone")
+        token_id = self.manager.user_for_token(token)["token_id"]
+
+        self.assertTrue(self.manager.revoke_api_token(self.alice, token_id))
+        self.assertIsNone(self.manager.user_for_token(token))
+        self.assertEqual(self.manager.list_api_tokens(self.alice), [])
+
+    def test_cannot_revoke_another_users_token(self):
+        token = self.manager.create_api_token(self.alice, "phone")
+        token_id = self.manager.user_for_token(token)["token_id"]
+
+        self.assertFalse(self.manager.revoke_api_token(self.bob, token_id))
+        self.assertIsNotNone(self.manager.user_for_token(token))
+
+    def test_deactivated_user_tokens_stop_working(self):
+        token = self.manager.create_api_token(self.bob, "phone")
+        self.manager.set_active(self.bob, False)
+        self.assertIsNone(self.manager.user_for_token(token))
+
+    def test_password_change_revokes_all_tokens(self):
+        first = self.manager.create_api_token(self.alice, "phone")
+        second = self.manager.create_api_token(self.alice, "tablet")
+        other = self.manager.create_api_token(self.bob, "phone")
+
+        self.manager.update_password(self.alice, "newpassword456")
+
+        self.assertIsNone(self.manager.user_for_token(first))
+        self.assertIsNone(self.manager.user_for_token(second))
+        self.assertIsNotNone(self.manager.user_for_token(other))
+
+    def test_deleting_user_removes_tokens_and_pairing_codes(self):
+        self.manager.create_api_token(self.bob, "phone")
+        conn = sqlite3.connect(self.test_db)
+        conn.execute(
+            "INSERT INTO pairing_codes (code_hash, user_id, expires_at) VALUES ('h', ?, 'x')",
+            (self.bob,),
+        )
+        conn.commit()
+        conn.close()
+
+        self.manager.delete_user(self.bob)
+
+        self.assertEqual(self._rows("SELECT * FROM api_tokens"), [])
+        self.assertEqual(self._rows("SELECT * FROM pairing_codes"), [])
+
+    def _set_last_used(self, minutes_ago):
+        when = (datetime.now() - timedelta(minutes=minutes_ago)).isoformat()
+        conn = sqlite3.connect(self.test_db)
+        conn.execute("UPDATE api_tokens SET last_used_at = ?", (when,))
+        conn.commit()
+        conn.close()
+        return when
+
+    def test_first_use_records_last_used(self):
+        token = self.manager.create_api_token(self.alice, "phone")
+        self.assertIsNone(self.manager.list_api_tokens(self.alice)[0]["last_used_at"])
+        self.manager.user_for_token(token)
+        self.assertIsNotNone(self.manager.list_api_tokens(self.alice)[0]["last_used_at"])
+
+    def test_last_used_is_written_at_most_every_five_minutes(self):
+        token = self.manager.create_api_token(self.alice, "phone")
+
+        recent = self._set_last_used(minutes_ago=1)
+        self.manager.user_for_token(token)
+        self.assertEqual(self.manager.list_api_tokens(self.alice)[0]["last_used_at"], recent)
+
+        old = self._set_last_used(minutes_ago=10)
+        self.manager.user_for_token(token)
+        self.assertGreater(self.manager.list_api_tokens(self.alice)[0]["last_used_at"], old)
 
 
 if __name__ == "__main__":

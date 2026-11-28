@@ -42,13 +42,13 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Deps: 2
 
 ### Checkpoint: Foundation
-- [ ] Suite completa en verde; la web se ve igual (revisión manual del Dashboard)
-- [ ] `/health` responde dentro de Docker
-- [ ] Revisión con el humano
+- [x] Suite completa en verde; la web se ve igual (revisión manual del Dashboard)
+- [x] `/health` responde dentro de Docker
+- [x] Revisión con el humano (aprobado 2026-11-27)
 
 ## Phase 2: Auth slice
 
-- [ ] **Task 4: Tokens por dispositivo en `UserManager`** (M)
+- [x] **Task 4: Tokens por dispositivo en `UserManager`** (M)
   - Qué: `_migration_4_api_tokens` (`api_tokens` + `pairing_codes`); `create_api_token`, `user_for_token` (con `last_used_at` como mucho cada 5 min), `list_api_tokens`, `revoke_api_token`. `update_password` revoca todos los tokens; `delete_user` borra tokens y códigos.
   - Acceptance:
     - Un `users.db` v0.6 migra y sus usuarios siguen entrando; v0.6 sigue arrancando sobre la base migrada (rollback).

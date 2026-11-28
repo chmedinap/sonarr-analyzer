@@ -3,7 +3,9 @@ Authentication module for user management with secure password hashing.
 Every user has full access to their own Sonarr instances and history.
 """
 
+import hashlib
 import logging
+import secrets
 import sqlite3
 from datetime import datetime, timedelta
 from functools import cached_property
@@ -21,6 +23,11 @@ MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_BYTES = 72
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 5
+# Mobile API device tokens: "sa_" + random, only their sha256 is stored
+TOKEN_PREFIX = "sa_"
+MAX_DEVICE_NAME = 100
+# last_used_at is rewritten at most this often, so authenticated requests rarely write
+LAST_USED_RESOLUTION = timedelta(minutes=5)
 
 # Schema as of migration 2. Later columns are added by their own migrations, so this
 # must not change: migration 2 rebuilds legacy tables with it.
@@ -61,7 +68,42 @@ def _migration_3_login_lockout(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE users ADD COLUMN locked_until TEXT")
 
 
-MIGRATIONS = [_migration_1_baseline, _migration_2_drop_roles, _migration_3_login_lockout]
+def _migration_4_api_tokens(conn: sqlite3.Connection) -> None:
+    """Device tokens and one-time pairing codes for the mobile API (v0.7)."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS api_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            device_name TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL,
+            last_used_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pairing_codes (
+            code_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_at TEXT
+        )
+        """
+    )
+
+
+MIGRATIONS = [
+    _migration_1_baseline,
+    _migration_2_drop_roles,
+    _migration_3_login_lockout,
+    _migration_4_api_tokens,
+]
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _row_to_user(row) -> Dict:
@@ -258,6 +300,13 @@ class UserManager:
                 )
                 if cursor.rowcount == 0:
                     return False, "User not found"
+                revoked = conn.execute("DELETE FROM api_tokens WHERE user_id = ?", (user_id,))
+            if revoked.rowcount:
+                logger.info(
+                    "Password change revoked %d device token(s) of user %s",
+                    revoked.rowcount,
+                    user_id,
+                )
             return True, "Password updated successfully"
         except Exception as e:
             logger.exception("Error updating password")
@@ -292,7 +341,100 @@ class UserManager:
                 cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
                 if cursor.rowcount == 0:
                     return False, "User not found"
+                conn.execute("DELETE FROM api_tokens WHERE user_id = ?", (user_id,))
+                conn.execute("DELETE FROM pairing_codes WHERE user_id = ?", (user_id,))
             return True, "User deleted successfully"
         except Exception as e:
             logger.exception("Error deleting user")
             return False, f"Error deleting user: {str(e)}"
+
+    # --- Mobile API device tokens ----------------------------------------------------
+
+    def create_api_token(self, user_id: int, device_name: str) -> Optional[str]:
+        """
+        Issue a token for one device of an active user. The value is returned once and
+        only its sha256 is stored. None if the user does not exist or is inactive.
+        """
+        name = (device_name or "").strip()[:MAX_DEVICE_NAME] or "Unknown device"
+        token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        try:
+            with connect(self.db_path) as conn:
+                row = conn.execute(
+                    "SELECT is_active FROM users WHERE id = ?", (user_id,)
+                ).fetchone()
+                if not row or not row[0]:
+                    return None
+                conn.execute(
+                    """
+                    INSERT INTO api_tokens (user_id, device_name, token_hash, created_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (user_id, name, _sha256(token), datetime.now().isoformat()),
+                )
+            logger.info("Device token created for user %s (%s)", user_id, name)
+            return token
+        except Exception:
+            logger.exception("Error creating device token")
+            return None
+
+    def user_for_token(self, token: Optional[str]) -> Optional[Dict]:
+        """
+        The active user a token belongs to, as {id, username, token_id}, or None.
+        Records the time of use, at most once per LAST_USED_RESOLUTION.
+        """
+        if not token:
+            return None
+        try:
+            now = datetime.now()
+            with connect(self.db_path) as conn:
+                row = conn.execute(
+                    """
+                    SELECT t.id, t.last_used_at, u.id, u.username
+                    FROM api_tokens t JOIN users u ON u.id = t.user_id
+                    WHERE t.token_hash = ? AND u.is_active = 1
+                    """,
+                    (_sha256(token),),
+                ).fetchone()
+                if not row:
+                    return None
+                token_id, last_used, user_id, username = row
+                if not last_used or now - datetime.fromisoformat(last_used) >= LAST_USED_RESOLUTION:
+                    conn.execute(
+                        "UPDATE api_tokens SET last_used_at = ? WHERE id = ?",
+                        (now.isoformat(), token_id),
+                    )
+            return {"id": user_id, "username": username, "token_id": token_id}
+        except Exception:
+            logger.exception("Error checking device token")
+            return None
+
+    def list_api_tokens(self, user_id: int) -> List[Dict]:
+        """A user's devices, newest first (no token data)."""
+        try:
+            with connect(self.db_path) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, device_name, created_at, last_used_at FROM api_tokens
+                    WHERE user_id = ? ORDER BY created_at DESC, id DESC
+                    """,
+                    (user_id,),
+                ).fetchall()
+            keys = ("id", "device_name", "created_at", "last_used_at")
+            return [dict(zip(keys, r)) for r in rows]
+        except Exception:
+            logger.exception("Error listing device tokens")
+            return []
+
+    def revoke_api_token(self, user_id: int, token_id: int) -> bool:
+        """Delete one of the user's own tokens. False if it is not theirs or already gone."""
+        try:
+            with connect(self.db_path) as conn:
+                cursor = conn.execute(
+                    "DELETE FROM api_tokens WHERE id = ? AND user_id = ?", (token_id, user_id)
+                )
+            if cursor.rowcount:
+                logger.info("Device token %s of user %s revoked", token_id, user_id)
+            return cursor.rowcount > 0
+        except Exception:
+            logger.exception("Error revoking device token")
+            return False
