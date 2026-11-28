@@ -107,6 +107,17 @@ def test_wrong_password_is_401_and_counts_towards_lockout(client, users):
     assert "Too many failed attempts" in locked.json()["detail"]
 
 
+def test_sign_in_errors_do_not_reveal_internals(client, users, monkeypatch):
+    monkeypatch.setattr(
+        users,
+        "authenticate",
+        lambda u, p: (False, None, "Authentication error: database is locked (/app/data/users.db)"),
+    )
+    response = _login(client)
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Sign-in failed"
+
+
 def test_eleventh_failure_from_one_ip_is_rate_limited(client, users):
     for _ in range(10):
         assert _login(client, username="nobody").status_code == 401

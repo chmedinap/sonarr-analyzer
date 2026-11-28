@@ -165,7 +165,9 @@ def login(body: LoginRequest, request: Request, users: Users) -> Dict:
     if token is None:
         login_limiter.record_failure(ip)
         logger.info("API sign-in failed for %r from %s", body.username, ip)
-        raise HTTPException(status_code=401, detail=message if not ok else "Sign-in failed")
+        # authenticate() puts exception text in "Authentication error: …": not for clients
+        internal = ok or message.startswith("Authentication error")
+        raise HTTPException(status_code=401, detail="Sign-in failed" if internal else message)
 
     logger.info("API sign-in for %r from %s", user["username"], ip)
     return {"token": token, "user": {"id": user["id"], "username": user["username"]}}
