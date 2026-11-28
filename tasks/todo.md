@@ -116,7 +116,7 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/tls.py`, `sonarr_analyzer/config.py`, `tests/test_tls.py`
   - Deps: —
 
-- [ ] **Task 10: TLS en el entrypoint y healthcheck nuevo** (M)
+- [x] **Task 10: TLS en el entrypoint y healthcheck nuevo** (M)
   - Qué: con `SONARR_ANALYZER_TLS=self-signed`, el entrypoint genera el cert como appuser y exporta `STREAMLIT_SERVER_SSL_*` y los flags `--ssl-*` de uvicorn. `healthcheck.py` (http/https según el modo, sin verificar el cert, 8501 y 8502 si la API está activa) reemplaza el one-liner en `Dockerfile` y `docker-compose.yml`. `/health` informa `tls`. `config.api_enabled()` (movido desde la tarea 3).
   - Acceptance:
     - Con TLS, la web y la API responden por HTTPS con el mismo cert y el contenedor queda "healthy".
@@ -127,7 +127,7 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Deps: 3, 9
 
 ### Checkpoint: TLS
-- [ ] Criterios de éxito 7 y 8 del spec cumplidos
+- [x] Criterios de éxito 7 y 8 del spec cumplidos
 - [ ] Revisión con el humano
 
 ## Phase 5: Pairing

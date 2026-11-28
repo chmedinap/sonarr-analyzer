@@ -135,7 +135,7 @@ def health() -> Dict:
     return {
         "server_version": sonarr_analyzer.__version__,
         "api_version": API_VERSION,
-        "tls": "none",
+        "tls": config.tls_mode(),
     }
 
 

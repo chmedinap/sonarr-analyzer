@@ -63,3 +63,8 @@ def tls_hostnames() -> List[str]:
     """Extra names or IPs for the self-signed certificate (SONARR_ANALYZER_TLS_HOSTNAMES)."""
     raw = os.environ.get("SONARR_ANALYZER_TLS_HOSTNAMES", "")
     return [h.strip() for h in raw.split(",") if h.strip()]
+
+
+def api_enabled() -> bool:
+    """False when SONARR_ANALYZER_API=0: the container then runs no mobile API."""
+    return os.environ.get("SONARR_ANALYZER_API", "1") != "0"

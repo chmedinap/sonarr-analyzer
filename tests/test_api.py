@@ -40,6 +40,11 @@ def test_health_reports_versions_without_auth(client):
     }
 
 
+def test_health_reports_self_signed_tls(client, monkeypatch):
+    monkeypatch.setenv("SONARR_ANALYZER_TLS", "self-signed")
+    assert client.get("/api/v1/health").json()["tls"] == "self-signed"
+
+
 def test_openapi_schema_is_served_under_v1(client):
     response = client.get("/api/v1/openapi.json")
     assert response.status_code == 200

@@ -60,6 +60,25 @@ start_api() {
     ' &
 }
 
+# HTTPS with a self-signed certificate (SONARR_ANALYZER_TLS=self-signed): create it as
+# appuser on first start and point Streamlit and uvicorn at it. Same usage as start_scheduler.
+setup_tls() {
+    local prefix=()
+    while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
+    shift
+    [ "$1" = "streamlit" ] || return 0
+    # Also validates SONARR_ANALYZER_TLS: an unknown value stops the container
+    "${prefix[@]}" python -m sonarr_analyzer.tls || exit 1
+    local mode
+    mode="$(echo ${SONARR_ANALYZER_TLS:-none})"
+    if [ "${mode,,}" = "self-signed" ]; then
+        export STREAMLIT_SERVER_SSL_CERT_FILE="$DATA_DIR/tls/cert.pem"
+        export STREAMLIT_SERVER_SSL_KEY_FILE="$DATA_DIR/tls/key.pem"
+        export UVICORN_SSL_CERTFILE="$DATA_DIR/tls/cert.pem"
+        export UVICORN_SSL_KEYFILE="$DATA_DIR/tls/key.pem"
+    fi
+}
+
 # Check if we're running as root (UID 0)
 if [ "$(id -u)" = "0" ]; then
     echo "🔐 Running as root - fixing permissions for bind mounts..."
@@ -80,6 +99,7 @@ if [ "$(id -u)" = "0" ]; then
     export HOME=/home/appuser
     DROP=(setpriv --reuid=appuser --regid=appuser --init-groups)
 
+    setup_tls "${DROP[@]}" -- "$@"
     start_scheduler "${DROP[@]}" -- "$@"
     start_api "${DROP[@]}" -- "$@"
 
@@ -104,6 +124,7 @@ else
 
     echo "✅ Data directory is writable"
 
+    setup_tls -- "$@"
     start_scheduler -- "$@"
     start_api -- "$@"
 

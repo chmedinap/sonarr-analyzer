@@ -33,7 +33,7 @@ EXPOSE 8501 8502
 VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=5)" || exit 1
+    CMD python -m sonarr_analyzer.healthcheck
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["streamlit", "run", "app.py"]

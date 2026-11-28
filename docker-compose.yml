@@ -17,6 +17,10 @@ services:
     environment:
       # Times in the UI, logs and schedules use this zone (the image defaults to UTC)
       - TZ=UTC  # change to yours, e.g. America/New_York, Europe/Madrid
+      # HTTPS without a reverse proxy: generates a self-signed certificate in the data
+      # volume (the mobile apps pin its fingerprint, shown in the logs and in My profile)
+      # - SONARR_ANALYZER_TLS=self-signed
+      # - SONARR_ANALYZER_TLS_HOSTNAMES=nas.local,192.168.1.10
 
     # Persistent data volume for:
     # - User database (users.db)
@@ -35,7 +39,8 @@ services:
     restart: unless-stopped
 
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=5)"]
+      # Web app and mobile API, over https when SONARR_ANALYZER_TLS=self-signed
+      test: ["CMD", "python", "-m", "sonarr_analyzer.healthcheck"]
       interval: 30s
       timeout: 10s
       retries: 3
