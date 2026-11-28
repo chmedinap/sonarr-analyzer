@@ -106,7 +106,7 @@ Definition of Done de cada tarea (además de su Acceptance):
 
 ## Phase 4: TLS
 
-- [ ] **Task 9: `tls.py` (cert autofirmado y huella)** (S)
+- [x] **Task 9: `tls.py` (cert autofirmado y huella)** (S)
   - Qué: `config.tls_mode()` y `tls_hostnames()`; `ensure_self_signed` (EC P-256, 10 años, SAN con localhost, el hostname y `SONARR_ANALYZER_TLS_HOSTNAMES`, clave 0600); `fingerprint`; `python -m sonarr_analyzer.tls` imprime la huella.
   - Acceptance:
     - El cert se genera una sola vez y la segunda ejecución no lo cambia.

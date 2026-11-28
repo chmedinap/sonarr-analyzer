@@ -43,3 +43,23 @@ def allowed_sonarr_hosts() -> List[str]:
     """
     raw = os.environ.get("SONARR_ANALYZER_ALLOWED_HOSTS", "")
     return [h.strip().lower() for h in raw.split(",") if h.strip()]
+
+
+TLS_MODES = ("none", "self-signed")
+
+
+def tls_mode() -> str:
+    """
+    SONARR_ANALYZER_TLS: "none" (default, plain HTTP, e.g. behind a reverse proxy) or
+    "self-signed" (generate a certificate in the data directory and serve HTTPS).
+    """
+    mode = os.environ.get("SONARR_ANALYZER_TLS", "none").strip().lower() or "none"
+    if mode not in TLS_MODES:
+        raise ValueError(f"SONARR_ANALYZER_TLS must be one of {', '.join(TLS_MODES)}, not {mode!r}")
+    return mode
+
+
+def tls_hostnames() -> List[str]:
+    """Extra names or IPs for the self-signed certificate (SONARR_ANALYZER_TLS_HOSTNAMES)."""
+    raw = os.environ.get("SONARR_ANALYZER_TLS_HOSTNAMES", "")
+    return [h.strip() for h in raw.split(",") if h.strip()]
