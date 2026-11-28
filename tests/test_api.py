@@ -45,6 +45,13 @@ def test_health_reports_self_signed_tls(client, monkeypatch):
     assert client.get("/api/v1/health").json()["tls"] == "self-signed"
 
 
+def test_responses_carry_security_headers(client, users):
+    for response in (client.get("/api/v1/health"), _login(client)):
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["cache-control"] == "no-store"
+
+
 def test_openapi_schema_is_served_under_v1(client):
     response = client.get("/api/v1/openapi.json")
     assert response.status_code == 200

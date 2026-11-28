@@ -1,5 +1,4 @@
 import io
-import re
 from datetime import datetime
 from typing import Optional
 from urllib.parse import urlencode, urlsplit
@@ -9,7 +8,7 @@ import streamlit as st
 
 from sonarr_analyzer import config, tls
 from sonarr_analyzer.auth import PAIRING_CODE_LIFETIME
-from sonarr_analyzer.ui.components import fmt_datetime, page_header
+from sonarr_analyzer.ui.components import fmt_datetime, literal, page_header
 from sonarr_analyzer.ui.resources import get_user_manager
 from sonarr_analyzer.ui.session import current_user
 
@@ -42,18 +41,13 @@ def _certificate_fingerprint() -> Optional[str]:
     return tls.fingerprint(cert) if cert.exists() else None
 
 
-def _literal(text: str) -> str:
-    """Escape Markdown: device names come from API clients, never render them as links."""
-    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~$])", r"\\\1", text)
-
-
 def render() -> None:
     user = current_user()
     user_mgr = get_user_manager()
     full = user_mgr.get_user(user["id"]) or {}
     actions = page_header(
         "My profile",
-        f"Signed in as **{user['username']}** · member since "
+        f"Signed in as **{literal(user['username'])}** · member since "
         f"{fmt_datetime(full.get('created_at'))[:11]} · last login "
         f"{fmt_datetime(full.get('last_login'))}",
     )
@@ -119,7 +113,7 @@ def _mobile_devices(user) -> None:
             col.caption(f"**{label}**")
         for device in devices:
             cols = st.columns(DEVICE_WIDTHS, vertical_alignment="center")
-            cols[0].markdown(f"**{_literal(device['device_name'])}**")
+            cols[0].markdown(f"**{literal(device['device_name'])}**")
             cols[1].caption(fmt_datetime(device["created_at"]))
             cols[2].caption(
                 fmt_datetime(device["last_used_at"]) if device["last_used_at"] else "Never"
@@ -127,7 +121,7 @@ def _mobile_devices(user) -> None:
             if cols[3].button("Revoke", type="tertiary", key=f"revoke_token_{device['id']}"):
                 if user_mgr.revoke_api_token(user["id"], device["id"]):
                     st.session_state["profile_flash"] = (
-                        f"{_literal(device['device_name'])} signed out"
+                        f"{literal(device['device_name'])} signed out"
                     )
                 st.rerun()
 

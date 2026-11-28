@@ -618,3 +618,27 @@ def test_errors_never_show_tracebacks_in_the_browser():
     including visitors who aren't signed in. The full traceback still goes to the logs."""
     config = tomllib.loads((Path(APP).parent / ".streamlit" / "config.toml").read_text())
     assert config["client"]["showErrorDetails"] == "none"
+
+
+def test_existing_usernames_are_shown_literally(logged_in, tmp_path):
+    """Accounts created before usernames were restricted must not render as Markdown."""
+    um = resources.get_user_manager()
+    um.create_user("placeholder", "password123")
+    conn = sqlite3.connect(tmp_path / "users.db")
+    conn.execute(
+        "UPDATE users SET username = '![x](http://evil.example/p.png)' "
+        "WHERE username = 'placeholder'"
+    )
+    conn.commit()
+    conn.close()
+
+    _go(logged_in, "users")
+
+    rendered = [m.value for m in logged_in.markdown if "evil" in m.value]
+    assert rendered and all("\\!\\[" in v for v in rendered)
+
+
+def test_compose_file_bounds_the_logs():
+    compose = (Path(APP).parent / "docker-compose.yml").read_text()
+    bounded = r'logging:\s+driver: json-file\s+options:\s+max-size: "10m"\s+max-file: "3"'
+    assert re.search(bounded, compose)

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Security
+- 🔒 New usernames may only contain letters (any language), numbers, `.`, `_`, `-` and `@`, up to 64 characters. Usernames are shown to every user, and Markdown in one (e.g. `![x](https://…)`) made other users' browsers load an outside image when they opened Users, revealing their IP. Existing accounts keep their names, which are now shown literally
+- 🔒 The mobile API sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Cache-Control: no-store` on every response
+- 🔒 `docker-compose.yml` caps container logs at 3 × 10 MB. They hold client IPs and the usernames of failed sign-ins, and Docker's default driver on Linux keeps them forever
 - 🔒 Errors no longer show their traceback in the browser. Streamlit's default displayed file paths, source code and database errors to anyone, including visitors who weren't signed in (for example when `users.db` couldn't be opened). The page now shows a generic message; the full traceback is still in `docker logs`
 
 ### Fixed

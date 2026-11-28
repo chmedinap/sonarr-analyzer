@@ -4,7 +4,7 @@ from typing import Dict
 import streamlit as st
 
 from sonarr_analyzer.auth import LOCKOUT_MINUTES, MAX_FAILED_ATTEMPTS
-from sonarr_analyzer.ui.components import fmt_datetime, page_header
+from sonarr_analyzer.ui.components import fmt_datetime, literal, page_header
 from sonarr_analyzer.ui.resources import get_history_db, get_token_manager, get_user_manager
 from sonarr_analyzer.ui.session import current_user
 
@@ -48,21 +48,21 @@ def _add_dialog() -> None:
 
 @st.dialog("Reset password")
 def _reset_dialog(user: Dict) -> None:
-    st.caption(f"New password for **{user['username']}**. This also unlocks the account.")
+    st.caption(f"New password for **{literal(user['username'])}**. This also unlocks the account.")
     with st.form("reset_password", border=False):
         password = st.text_input("New password", type="password", key=f"reset_pw_{user['id']}")
         submitted = st.form_submit_button("Reset password", type="primary")
     if submitted:
         ok, msg = get_user_manager().update_password(user["id"], password)
         if ok:
-            _flash("success", f"Password reset for {user['username']}")
+            _flash("success", f"Password reset for {literal(user['username'])}")
             st.rerun()
         st.error(msg)
 
 
 @st.dialog("Delete user")
 def _delete_dialog(user: Dict) -> None:
-    st.markdown(f"Delete **{user['username']}**, their Sonarr instances and schedules?")
+    st.markdown(f"Delete **{literal(user['username'])}**, their Sonarr instances and schedules?")
     keep = st.checkbox("Keep their analysis history", value=False, key=f"keep_hist_{user['id']}")
     left, right = st.columns(2)
     if left.button(
@@ -74,7 +74,7 @@ def _delete_dialog(user: Dict) -> None:
     ):
         ok, msg = delete_user_and_data(user["id"], include_history=not keep)
         if ok:
-            _flash("success", f"Deleted {user['username']}")
+            _flash("success", f"Deleted {literal(user['username'])}")
             st.rerun()
         st.error(msg)
     if right.button("Cancel", width="stretch", key=f"cancel_del_{user['id']}"):
@@ -112,7 +112,7 @@ def render() -> None:
             cols = st.columns(WIDTHS, vertical_alignment="center")
             with cols[0].container(horizontal=True, vertical_alignment="center"):
                 st.badge(user["username"][:1].upper(), color="primary")
-                st.markdown(f"**{user['username']}**" + (" :gray[(you)]" if own else ""))
+                st.markdown(f"**{literal(user['username'])}**" + (" :gray[(you)]" if own else ""))
             label, color = _status(user)
             with cols[1]:
                 st.badge(label, color=color)

@@ -14,7 +14,7 @@ import streamlit as st
 from sonarr_analyzer import __version__
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui import session
-from sonarr_analyzer.ui.components import fmt_datetime, fmt_relative, fmt_size
+from sonarr_analyzer.ui.components import fmt_datetime, fmt_relative, fmt_size, literal
 from sonarr_analyzer.ui.pages import (
     analysis,
     config,
@@ -142,7 +142,7 @@ def render_sidebar() -> None:
         render_last_analysis()
         st.divider()
         left, right = st.columns([3, 1], vertical_alignment="center")
-        left.markdown(f":material/account_circle: {user['username']}")
+        left.markdown(f":material/account_circle: {literal(user['username'])}")
         if right.button(
             "", icon=":material/logout:", type="tertiary", help="Sign out", key="logout"
         ):
