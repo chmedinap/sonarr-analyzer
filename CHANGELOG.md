@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.7.0 (unreleased)
+## v0.7.0 (2026-11-27)
 
 > Upgrading from v0.6 needs no manual steps: `users.db` gains two tables on first start. Map port **8502** if you will use the mobile apps.
 
