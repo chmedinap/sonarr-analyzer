@@ -58,7 +58,6 @@ def test_runway_and_reencode_gain(db):
     ov = load_overview(db, 1, "default")
     assert ov.runway.days == pytest.approx(10)
     assert ov.runway_with_reencode.days == pytest.approx(15)
-    assert ov.runway_gain_days == pytest.approx(5)
     assert ov.candidate_count == 4
     assert ov.delta("total_storage_gb") == pytest.approx(10)
 

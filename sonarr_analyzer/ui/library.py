@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 
 from sonarr_analyzer import dashboard
-from sonarr_analyzer.analysis import METRIC_LABELS, METRIC_PER_EPISODE, METRIC_UNITS
+from sonarr_analyzer.analysis import METRIC_PER_EPISODE, METRIC_UNITS
 from sonarr_analyzer.overview import Overview
 from sonarr_analyzer.storage import HistoryDatabase
 from sonarr_analyzer.ui.components import fmt_month, fmt_months, fmt_size, signed_int
@@ -146,7 +146,3 @@ def changes_table(comparison: Optional[pd.DataFrame], limit: Optional[int] = Non
             "Δ Episodes": c["episodes_change"].map(lambda v: f"{int(v):+d}"),
         }
     )
-
-
-def metric_label(metric: str) -> str:
-    return METRIC_LABELS.get(metric, METRIC_LABELS[METRIC_PER_EPISODE])

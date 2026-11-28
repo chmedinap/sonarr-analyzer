@@ -45,13 +45,6 @@ class Overview:
         a, b = _value(self.latest, key), _value(self.previous, key)
         return None if a is None or b is None else a - b
 
-    @property
-    def runway_gain_days(self) -> Optional[float]:
-        """Extra runway re-encoding would buy."""
-        if self.runway is None or self.runway_with_reencode is None:
-            return None
-        return self.runway_with_reencode.days - self.runway.days
-
 
 def _value(row: Optional[Dict], key: str):
     if not row:
