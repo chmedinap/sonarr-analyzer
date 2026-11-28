@@ -350,7 +350,19 @@ def _golden(name, payload):
     if os.environ.get("UPDATE_API_FIXTURES") == "1":
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-    assert payload == json.loads(path.read_text())
+    assert _rounded(payload) == _rounded(json.loads(path.read_text()))
+
+
+def _rounded(value):
+    """Floats to 6 decimals: numpy's least squares differs in the last digits between
+    amd64 (CI) and arm64, which would fail an exact comparison."""
+    if isinstance(value, float):
+        return round(value, 6)
+    if isinstance(value, dict):
+        return {k: _rounded(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_rounded(v) for v in value]
+    return value
 
 
 def _without_generated_at(payload):
