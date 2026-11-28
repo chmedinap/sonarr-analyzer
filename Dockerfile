@@ -28,7 +28,8 @@ ENV PYTHONUNBUFFERED=1 \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
     STREAMLIT_SERVER_FILE_WATCHER_TYPE=none
 
-EXPOSE 8501
+# 8501: web app · 8502: mobile API
+EXPOSE 8501 8502
 VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \

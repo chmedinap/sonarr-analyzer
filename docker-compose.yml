@@ -11,6 +11,8 @@ services:
 
     ports:
       - "8501:8501"
+      # Mobile API (iOS / Android apps); remove if you do not use them
+      - "8502:8502"
 
     environment:
       # Times in the UI, logs and schedules use this zone (the image defaults to UTC)

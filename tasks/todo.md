@@ -29,15 +29,16 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `requirements.txt`, `requirements-dev.txt`, `sonarr_analyzer/api.py`, `tests/test_api.py`
   - Deps: —
 
-- [ ] **Task 3: Proceso API en Docker** (S)
-  - Qué: `config.api_enabled()`; `start_api` en `docker-entrypoint.sh` (restart loop + `setpriv`, `--proxy-headers`); `EXPOSE 8502`; puerto en `docker-compose.yml`.
+- [x] **Task 3: Proceso API en Docker** (S)
+  - Qué: `start_api` en `docker-entrypoint.sh` (restart loop + `setpriv`, `--proxy-headers`); `EXPOSE 8502`; puerto en `docker-compose.yml`.
   - Acceptance:
     - El contenedor arranca web, scheduler y API como appuser.
     - Con `SONARR_ANALYZER_API=0` no arranca la API.
     - La imagen construye para amd64 y arm64.
   - Verify: `docker build -t sa:dev . && docker run --rm -p 8501:8501 -p 8502:8502 sa:dev` + `curl localhost:8502/api/v1/health`; `docker exec … ps -o user,cmd`; `docker buildx build --platform linux/arm64 .`.
   - Spike de riesgo (unos 15 min, sin commit): arrancar Streamlit con `STREAMLIT_SERVER_SSL_CERT_FILE`/`KEY_FILE` y un cert de `openssl req -x509`, y comprobar en el navegador que el login funciona por `wss`. Si falla, se replantea la tarea 10 **antes** de la fase 2.
-  - Files: `sonarr_analyzer/config.py`, `docker-entrypoint.sh`, `Dockerfile`, `docker-compose.yml`
+  - Resultado (2026-11-27): HTTPS 200, HTTP plano rechazado y handshake `wss://…/_stcore/stream` OK (probado con `websockets`, sin navegador). La tarea 10 sigue igual. `config.api_enabled()` pasa a la tarea 10, que es la primera que lo usa en Python (aquí el entrypoint lee `SONARR_ANALYZER_API` en bash).
+  - Files: `docker-entrypoint.sh`, `Dockerfile`, `docker-compose.yml`
   - Deps: 2
 
 ### Checkpoint: Foundation
@@ -116,7 +117,7 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Deps: —
 
 - [ ] **Task 10: TLS en el entrypoint y healthcheck nuevo** (M)
-  - Qué: con `SONARR_ANALYZER_TLS=self-signed`, el entrypoint genera el cert como appuser y exporta `STREAMLIT_SERVER_SSL_*` y los flags `--ssl-*` de uvicorn. `healthcheck.py` (http/https según el modo, sin verificar el cert, 8501 y 8502 si la API está activa) reemplaza el one-liner en `Dockerfile` y `docker-compose.yml`. `/health` informa `tls`.
+  - Qué: con `SONARR_ANALYZER_TLS=self-signed`, el entrypoint genera el cert como appuser y exporta `STREAMLIT_SERVER_SSL_*` y los flags `--ssl-*` de uvicorn. `healthcheck.py` (http/https según el modo, sin verificar el cert, 8501 y 8502 si la API está activa) reemplaza el one-liner en `Dockerfile` y `docker-compose.yml`. `/health` informa `tls`. `config.api_enabled()` (movido desde la tarea 3).
   - Acceptance:
     - Con TLS, la web y la API responden por HTTPS con el mismo cert y el contenedor queda "healthy".
     - Sin TLS, el comportamiento es el de v0.6 más la API por HTTP.
