@@ -9,7 +9,6 @@ import streamlit as st
 
 from sonarr_analyzer import config, tls
 from sonarr_analyzer.auth import PAIRING_CODE_LIFETIME
-from sonarr_analyzer.healthcheck import API_PORT
 from sonarr_analyzer.ui.components import fmt_datetime, page_header
 from sonarr_analyzer.ui.resources import get_user_manager
 from sonarr_analyzer.ui.session import current_user
@@ -33,7 +32,7 @@ def default_server_address(host_header: Optional[str]) -> str:
     scheme = "https" if config.tls_mode() == "self-signed" else "http"
     host = urlsplit(f"//{host_header}").hostname if host_header else None
     host = f"[{host}]" if host and ":" in host else host  # IPv6 literal
-    return f"{scheme}://{host or 'localhost'}:{API_PORT}"
+    return f"{scheme}://{host or 'localhost'}:{config.API_PORT}"
 
 
 def _certificate_fingerprint() -> Optional[str]:
@@ -147,7 +146,7 @@ def _add_device_dialog(user) -> None:
         "Server address",
         value=default_server_address(st.context.headers.get("host")),
         help="How the phone reaches the mobile API: the reverse proxy address, or this "
-        f"server's address and port {API_PORT}",
+        f"server's address and port {config.API_PORT}",
         key="pairing_address",
     )
     if not address.startswith("https://"):

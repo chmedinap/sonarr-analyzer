@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 from typing import List
 
+# The mobile API's port (uvicorn in docker-entrypoint.sh, EXPOSE in the Dockerfile)
+API_PORT = 8502
+
 
 def data_dir() -> Path:
     return Path(os.environ.get("SONARR_ANALYZER_DATA_DIR", "data"))

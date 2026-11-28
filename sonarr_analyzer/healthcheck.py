@@ -11,7 +11,6 @@ from typing import List
 
 from sonarr_analyzer import config
 
-API_PORT = 8502
 TIMEOUT_S = 5
 
 
@@ -20,7 +19,7 @@ def urls() -> List[str]:
     web_port = os.environ.get("STREAMLIT_SERVER_PORT", "8501")
     checks = [f"{scheme}://localhost:{web_port}/_stcore/health"]
     if config.api_enabled():
-        checks.append(f"{scheme}://localhost:{API_PORT}/api/v1/health")
+        checks.append(f"{scheme}://localhost:{config.API_PORT}/api/v1/health")
     return checks
 
 

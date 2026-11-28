@@ -22,7 +22,7 @@ from sonarr_analyzer import config, dashboard
 from sonarr_analyzer.auth import UserManager
 from sonarr_analyzer.overview import Overview, load_overview
 from sonarr_analyzer.security import TokenManager
-from sonarr_analyzer.storage import HistoryDatabase
+from sonarr_analyzer.storage import HistoryDatabase, _num
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
@@ -210,13 +210,6 @@ def me(user: CurrentUser) -> Dict:
 
 
 # --- read: instances and dashboard ------------------------------------------------------
-
-
-def _num(value) -> Optional[float]:
-    """float, or None for missing / NaN (JSON has no NaN)."""
-    if value is None or pd.isna(value):
-        return None
-    return float(value)
 
 
 def _int(value) -> Optional[int]:
