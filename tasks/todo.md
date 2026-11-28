@@ -161,13 +161,13 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/__init__.py`, `CHANGELOG.md`, `README.md`
   - Deps: checkpoint de pairing
 
-- [ ] **Task 14: Sitio, páginas nuevas** (M)
+- [x] **Task 14: Sitio, páginas nuevas** (M)
   - Acceptance: existen `mobile-app.md` (descarga, QR, URL + huella, revocar, offline), `api.md` (auth, endpoints, `openapi.json`) y `privacy.md` ("no data collected"); `release-notes.md` incluye v0.7.0; las páginas nuevas aparecen en el sidebar.
   - Verify: (en `sonarr-analyzer-web`) `npm run check && npm run build`
   - Files: `src/content/docs/docs/{mobile-app,api,privacy,release-notes}.md`, `astro.config.mjs`
   - Deps: 13
 
-- [ ] **Task 15: Sitio, páginas existentes** (S)
+- [x] **Task 15: Sitio, páginas existentes** (S)
   - Acceptance:
     - `configuration.md` lista las 5 variables nuevas.
     - `security.mdx` cubre tokens, HTTPS obligatorio, pinning, ejemplos de Caddy, NPM y Traefik (`/api` → 8502) y VPN.
@@ -177,9 +177,16 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Deps: 13
 
 ### Checkpoint: Complete
-- [ ] CI verde (lint, test, audit, docker)
-- [ ] Docs construyen
+- [x] Verde en local lo mismo que corre el CI: `pre-commit` completo, 298 tests, `pip-audit` sin vulnerabilidades y build de Docker
+- [x] Docs construyen (`npm run check` y `npm run build` en `sonarr-analyzer-web`, rama `feat/mobile-api-docs`: `e726dfa`, `43b6889`)
 - [ ] Listo para el tag `v0.7.0`, con revisión del humano
+
+### Al publicar v0.7.0 (lo decide el humano)
+- [ ] Push de `feat/mobile-api` y PR; con el CI en verde, merge a `main`
+- [ ] `CHANGELOG.md`: cambiar `(unreleased)` por la fecha; tag `v0.7.0` y push de la imagen (`v0.7.0` y `latest`)
+- [ ] README: la línea "Published: …" y el ejemplo de `docker pull` con la versión
+- [ ] Sitio: en `release-notes.md`, la fecha, el enlace a la release y el tag `v0.7.0` (= `latest`); en `src/consts.ts`, `VERSION = '0.7.0'` y `LATEST_FEATURE`; en `installation.mdx`, la lista "Published"; después, merge de `feat/mobile-api-docs`
+- [ ] Cuando salgan las apps: enlaces de TestFlight y APK en `mobile-app.md` del sitio
 
 ## Hallazgos fuera de alcance (anteriores a este trabajo, sin tocar)
 
