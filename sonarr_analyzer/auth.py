@@ -450,7 +450,8 @@ class UserManager:
     def user_for_token(self, token: Optional[str]) -> Optional[Dict]:
         """
         The active user a token belongs to, as {id, username, token_id}, or None.
-        Records the time of use, at most once per LAST_USED_RESOLUTION.
+        Records the time of use, at most once per LAST_USED_RESOLUTION. Database errors
+        propagate (the API answers 500, which the apps treat as "server unavailable").
         """
         if not token:
             return None
@@ -475,8 +476,9 @@ class UserManager:
                     )
             return {"id": user_id, "username": username, "token_id": token_id}
         except Exception:
+            # Raise, never None: the API would answer 401 and the apps would forget the device
             logger.exception("Error checking device token")
-            return None
+            raise
 
     def list_api_tokens(self, user_id: int) -> List[Dict]:
         """A user's devices, newest first (no token data)."""

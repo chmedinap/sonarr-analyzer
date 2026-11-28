@@ -141,6 +141,20 @@ def test_token_in_query_string_is_ignored(client, users):
     assert client.get(f"/api/v1/me?access_token={token}").status_code == 401
 
 
+def test_database_failure_is_a_server_error_not_a_sign_out(users, monkeypatch):
+    """A 401 makes the apps forget the device; a broken database must not look like one."""
+    token = users.create_api_token(users.get_user_by_username("alice")["id"], "phone")
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("sonarr_analyzer.auth.connect", locked)
+    response = TestClient(app, raise_server_exceptions=False).get(
+        "/api/v1/me", headers=_bearer(token)
+    )
+    assert response.status_code == 500
+
+
 def test_logout_revokes_only_the_current_token(client, users):
     first = _login(client).json()["token"]
     second = _login(client).json()["token"]
