@@ -110,7 +110,10 @@ class SonarrClient:
     def _get(self, endpoint: str, params: Optional[Dict] = None) -> Any:
         url = f"{self.base_url}/{endpoint}"
         try:
-            response = self.session.get(url, timeout=self.timeout, params=params, stream=True)
+            # No redirects: requests would resend X-Api-Key to whatever host they point at
+            response = self.session.get(
+                url, timeout=self.timeout, params=params, stream=True, allow_redirects=False
+            )
         except requests.exceptions.Timeout:
             raise SonarrError(f"Request timeout after {self.timeout}s") from None
         except (requests.exceptions.ConnectionError, requests.exceptions.RetryError) as e:

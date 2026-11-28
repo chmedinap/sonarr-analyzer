@@ -109,3 +109,18 @@ def test_oversized_streamed_response_is_rejected(monkeypatch):
     )
     with pytest.raises(SonarrError, match="larger than"):
         SonarrClient(BASE, "k").get_series()
+
+
+@responses.activate
+def test_api_key_never_follows_a_redirect_to_another_host():
+    """E.g. Sonarr behind Authelia/Authentik redirecting to its login portal."""
+    responses.get(
+        f"{BASE}/api/v3/series",
+        status=302,
+        headers={"Location": "https://auth.example.com/login"},
+    )
+    responses.get("https://auth.example.com/login", json=[])
+
+    with pytest.raises(SonarrError, match="HTTP 302"):
+        SonarrClient(BASE, "secret").get_series()
+    assert [c.request.url for c in responses.calls] == [f"{BASE}/api/v3/series"]
