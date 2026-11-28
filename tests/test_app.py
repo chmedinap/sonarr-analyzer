@@ -8,6 +8,7 @@ the dialog), so dialogs are tested for opening; their actions are tested directl
 
 import json
 import re
+import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -18,7 +19,9 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
+from sonarr_analyzer import tls
 from sonarr_analyzer.ui import resources
+from sonarr_analyzer.ui.pages import profile
 from sonarr_analyzer.ui.pages.config import delete_instance
 from sonarr_analyzer.ui.pages.users import delete_user_and_data
 
@@ -537,3 +540,64 @@ def test_device_names_are_shown_literally_not_as_markdown(logged_in):
 
     logged_in.button(key=f"revoke_token_{token_id}").click().run()
     assert "\\!\\[" in logged_in.success[0].value
+
+
+# --- My profile: add a mobile device (QR) ------------------------------------------------
+
+
+def test_pairing_uri_carries_url_code_and_fingerprint():
+    uri = profile.pairing_uri("https://nas.local:8502/", "c0de", "ab" * 32)
+
+    parsed = urlparse(uri)
+    assert (parsed.scheme, parsed.netloc) == ("sonarranalyzer", "pair")
+    assert parse_qs(parsed.query) == {
+        "v": ["1"],
+        "url": ["https://nas.local:8502"],
+        "code": ["c0de"],
+        "fp": ["ab" * 32],
+    }
+
+
+def test_pairing_uri_has_no_fingerprint_without_self_signed_tls():
+    uri = profile.pairing_uri("https://sonarr.example.com", "c0de", None)
+    assert "fp" not in parse_qs(urlparse(uri).query)
+
+
+def test_default_server_address(monkeypatch):
+    monkeypatch.delenv("SONARR_ANALYZER_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("SONARR_ANALYZER_TLS", raising=False)
+    assert profile.default_server_address("nas.local:8501") == "http://nas.local:8502"
+    assert profile.default_server_address(None) == "http://localhost:8502"
+    monkeypatch.setenv("SONARR_ANALYZER_TLS", "self-signed")
+    assert profile.default_server_address("192.168.1.10:8501") == "https://192.168.1.10:8502"
+    monkeypatch.setenv("SONARR_ANALYZER_PUBLIC_URL", "https://sonarr.example.com/")
+    assert profile.default_server_address("nas.local:8501") == "https://sonarr.example.com"
+
+
+def _pairing_codes(tmp_path):
+    conn = sqlite3.connect(tmp_path / "users.db")
+    rows = conn.execute("SELECT user_id, used_at FROM pairing_codes").fetchall()
+    conn.close()
+    return rows
+
+
+def test_add_device_dialog_creates_one_code(logged_in, tmp_path):
+    _go(logged_in, "profile")
+    logged_in.button(key="add_device").click().run()
+    _assert_ok(logged_in)
+
+    assert _pairing_codes(tmp_path) == [(_uid(logged_in), None)]
+    assert any("Expires at" in c.value for c in logged_in.caption)
+    logged_in.run()  # a rerun inside the open dialog must not mint another code
+    assert len(_pairing_codes(tmp_path)) == 1
+
+
+def test_profile_shows_the_certificate_fingerprint_with_self_signed_tls(
+    logged_in, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SONARR_ANALYZER_TLS", "self-signed")
+    cert, _ = tls.ensure_self_signed(tmp_path)
+
+    _go(logged_in, "profile")
+
+    assert tls.grouped(tls.fingerprint(cert)) in _texts(logged_in)

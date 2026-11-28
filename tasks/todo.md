@@ -141,16 +141,16 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/auth.py`, `sonarr_analyzer/api.py`, `tests/test_auth.py`, `tests/test_api.py`
   - Deps: 4, 5
 
-- [ ] **Task 12: "Add mobile device" con QR en My Profile** (M)
-  - Qué: `config.public_url()`; un diálogo con el campo "Server address" (precargado con el env o con el host del navegador, puerto 8502 y https si hay TLS), el QR SVG con `segno`, la cuenta atrás de 5 min y la huella agrupada de 4 en 4 si hay TLS.
+- [x] **Task 12: "Add mobile device" con QR en My Profile** (M)
+  - Qué: `config.public_url()`; un diálogo con el campo "Server address" (precargado con el env o con el host del navegador, puerto 8502 y https si hay TLS), el QR (PNG con `segno`), la hora de caducidad (en lugar de una cuenta atrás, ver el spec) y la huella agrupada de 4 en 4 si hay TLS.
   - Acceptance: al decodificar el QR se obtiene exactamente `sonarranalyzer://pair?v=1&url=…&code=…&fp=…` (sin `fp` si no hay TLS); el código del QR funciona en `/auth/pair`.
   - Verify: `pytest tests/test_app.py` (test que decodifica el payload generado); prueba manual con la cámara del teléfono para ver el texto del QR.
   - Files: `sonarr_analyzer/ui/pages/profile.py`, `sonarr_analyzer/config.py`, `tests/test_app.py`
   - Deps: 6, 10, 11
 
 ### Checkpoint: Pairing (servidor completo)
-- [ ] Los 10 criterios de éxito del spec cumplidos
-- [ ] Docker end-to-end con y sin TLS: QR → `/auth/pair` → dashboard con `curl`
+- [x] Los 10 criterios de éxito del spec cumplidos
+- [x] Docker end-to-end con y sin TLS: QR → `/auth/pair` → dashboard (con un cliente Python que verifica el pin como la app)
 - [ ] Revisión con el humano
 
 ## Phase 6: Docs & release (en inglés)

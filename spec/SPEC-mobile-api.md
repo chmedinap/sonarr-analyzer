@@ -174,7 +174,7 @@ En `ui/pages/profile.py`, sección nueva "Mobile devices":
 - "Add mobile device" abre un diálogo con:
   - un campo "Server address" (la dirección que usará el teléfono), precargado con `SONARR_ANALYZER_PUBLIC_URL` o, si no existe, con el host del navegador, puerto 8502 y `https` si TLS está activo;
   - el QR (`segno`, SVG), que se regenera al cambiar el campo;
-  - la cuenta atrás de 5 minutos.
+  - la hora de caducidad ("Expires at HH:MM and works once"). Cada vez que se abre el diálogo se crea un código nuevo; mientras sigue abierto se reutiliza el mismo, aunque se edite la dirección. (Una cuenta atrás en vivo obligaría a re-ejecutar el diálogo cada segundo.)
 - Payload del QR: `sonarranalyzer://pair?v=1&url=<url-encoded base>&code=<code>&fp=<sha256>`. `fp` solo va si TLS es autofirmado.
 - La huella del certificado se muestra en texto, agrupada de 4 en 4, para el camino de URL + login.
 

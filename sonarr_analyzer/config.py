@@ -68,3 +68,8 @@ def tls_hostnames() -> List[str]:
 def api_enabled() -> bool:
     """False when SONARR_ANALYZER_API=0: the container then runs no mobile API."""
     return os.environ.get("SONARR_ANALYZER_API", "1") != "0"
+
+
+def public_url() -> str:
+    """The API address the phones use (SONARR_ANALYZER_PUBLIC_URL), e.g. behind a proxy."""
+    return os.environ.get("SONARR_ANALYZER_PUBLIC_URL", "").strip().rstrip("/")
