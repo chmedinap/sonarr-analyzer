@@ -2,6 +2,13 @@
 headless = true
 port = 8501
 
+# No "Local / Network / External URL" banner: to print the External URL, Streamlit asks
+# checkip.amazonaws.com for the public IP on every start. That is a request to a third
+# party, and the public IP in the logs reads as if the app were exposed to the internet.
+# The entrypoint prints its own line instead.
+[logger]
+hideWelcomeMessage = true
+
 # "Dense console" theme (docs/design). Source Sans 3 / Source Code Pro are Streamlit's
 # default fonts, so no font keys are needed.
 [theme]
