@@ -58,7 +58,7 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/auth.py`, `tests/test_auth.py`, `tests/test_migrations.py`
   - Deps: —
 
-- [ ] **Task 5: `POST/DELETE /auth/token`, `/me` y rate limit** (S)
+- [x] **Task 5: `POST/DELETE /auth/token`, `/me` y rate limit** (S)
   - Qué: dependencia `current_user` (Bearer), login → 201 `{token, user}`, revocar el token actual → 204, `/me`. Rate limit en memoria: 10 fallos en 10 min por IP → 429.
   - Acceptance:
     - Credenciales malas → 401 y el lockout por cuenta sigue funcionando.
@@ -180,3 +180,8 @@ Definition of Done de cada tarea (además de su Acceptance):
 - [ ] CI verde (lint, test, audit, docker)
 - [ ] Docs construyen
 - [ ] Listo para el tag `v0.7.0`, con revisión del humano
+
+## Hallazgos fuera de alcance (anteriores a este trabajo, sin tocar)
+
+- [ ] `UserManager.authenticate` responde "User account is disabled" **antes** de comprobar la contraseña, así que revela que un usuario desactivado existe sin conocer su contraseña (web y API). Arreglo: comprobar la contraseña antes que `is_active`, en `auth.py`.
+- [ ] `outliers_table` titula la columna "MB/min" aunque, sin `mb_per_min`, muestra MB por episodio (la unidad se elige antes del fallback). Fijado tal cual en `tests/test_dashboard.py`; la API ya devuelve la métrica correcta.
