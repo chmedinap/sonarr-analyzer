@@ -488,3 +488,52 @@ def test_delete_user_and_data_removes_their_data():
     assert resources.get_token_manager().list_instances(bob["id"]) == []
     assert db.list_schedules(bob["id"]) == []
     assert db.get_analysis_dates(bob["id"], "home")  # history kept on request
+
+
+# ---------------------------------------------------------------------------
+# My profile: mobile devices
+# ---------------------------------------------------------------------------
+
+
+def _texts(at):
+    return " ".join(e.value for e in [*at.markdown, *at.caption])
+
+
+def test_profile_without_devices_says_so(logged_in):
+    _go(logged_in, "profile")
+    _assert_ok(logged_in)
+    assert "Mobile devices" in [h.value for h in logged_in.subheader]
+    assert "No devices yet" in _texts(logged_in)
+
+
+def test_profile_lists_and_revokes_own_devices(logged_in):
+    um = resources.get_user_manager()
+    token = um.create_api_token(_uid(logged_in), "Alice's iPhone")
+    um.create_user("bob", "password123")
+    um.create_api_token(um.get_user_by_username("bob")["id"], "Bob's Pixel")
+    token_id = um.user_for_token(token)["token_id"]
+
+    _go(logged_in, "profile")
+    _assert_ok(logged_in)
+    assert "Alice's iPhone" in _texts(logged_in)
+    assert "Bob's Pixel" not in _texts(logged_in)
+
+    logged_in.button(key=f"revoke_token_{token_id}").click().run()
+
+    _assert_ok(logged_in)
+    assert um.user_for_token(token) is None
+    assert "Alice's iPhone" not in _texts(logged_in)
+    assert [s.value for s in logged_in.success] == ["Alice's iPhone signed out"]
+
+
+def test_device_names_are_shown_literally_not_as_markdown(logged_in):
+    um = resources.get_user_manager()
+    token = um.create_api_token(_uid(logged_in), "![x](http://tracker.example/p.png)")
+    token_id = um.user_for_token(token)["token_id"]
+
+    _go(logged_in, "profile")
+    rendered = [m.value for m in logged_in.markdown if "tracker" in m.value]
+    assert rendered and all("\\!\\[" in v for v in rendered)
+
+    logged_in.button(key=f"revoke_token_{token_id}").click().run()
+    assert "\\!\\[" in logged_in.success[0].value

@@ -68,7 +68,7 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/api.py`, `tests/test_api.py`
   - Deps: 2, 4
 
-- [ ] **Task 6: "Mobile devices" en My Profile (lista y revocar)** (S)
+- [x] **Task 6: "Mobile devices" en My Profile (lista y revocar)** (S)
   - Qué: tabla con nombre, alta y último uso, y un botón "Revoke" por fila.
   - Acceptance: revocar en la web hace que ese token reciba 401 en el siguiente request; el resto de My Profile no cambia.
   - Verify: `pytest tests/test_app.py` (test nuevo: listar y revocar); prueba manual con `curl` + navegador.
