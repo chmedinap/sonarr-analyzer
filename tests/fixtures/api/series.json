@@ -1,0 +1,33 @@
+{
+  "series_id": 3,
+  "title": "Gamma",
+  "year": "2015",
+  "status": "ended",
+  "latest": {
+    "date": "2026-10-01T03:00:00+00:00",
+    "episode_count": 10,
+    "size_gb": 28.0,
+    "avg_size_mb": 3840.0,
+    "mb_per_min": null,
+    "codec": "H.264",
+    "quality": "HDTV-720p",
+    "saving_gb": 2.0,
+    "target_mb_per_min": 7.5,
+    "z_score": -1.0,
+    "is_outlier": false
+  },
+  "history": [
+    {
+      "date": "2026-09-01T03:00:00+00:00",
+      "size_gb": 30.0
+    },
+    {
+      "date": "2026-09-15T03:00:00+00:00",
+      "size_gb": 29.0
+    },
+    {
+      "date": "2026-10-01T03:00:00+00:00",
+      "size_gb": 28.0
+    }
+  ]
+}

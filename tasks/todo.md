@@ -92,16 +92,16 @@ Definition of Done de cada tarea (además de su Acceptance):
   - Files: `sonarr_analyzer/api.py`, `sonarr_analyzer/dashboard.py`, `tests/test_api.py`, `tests/fixtures/api/*.json`
   - Deps: 1, 5
 
-- [ ] **Task 8: Detalle de serie (`/instances/{name}/series/{series_id}`)** (S)
-  - Qué: `dashboard.series_detail` (última fila + `get_time_series`) y su endpoint. Test que llama a **todos** los endpoints y comprueba que la respuesta no contiene `NaN`, `sonarr_url`, `api_token` ni `token_hash`. Se genera el fixture `series.json`.
+- [x] **Task 8: Detalle de serie (`/instances/{name}/series/{series_id}`)** (S)
+  - Qué: el endpoint en `api.py`, junto al resto de los payloads (última fila + `get_time_series`). Test que llama a **todos** los endpoints y comprueba que la respuesta no contiene `NaN`, `sonarr_url`, `api_token` ni `token_hash`. Se genera el fixture `series.json`.
   - Acceptance: 404 para series o instancias ajenas; el barrido no encuentra ningún secreto.
   - Verify: `pytest tests/test_api.py`
-  - Files: `sonarr_analyzer/api.py`, `sonarr_analyzer/dashboard.py`, `tests/test_api.py`, `tests/fixtures/api/series.json`
+  - Files: `sonarr_analyzer/api.py`, `tests/test_api.py`, `tests/fixtures/api/series.json`, `spec/SPEC-mobile-api.md`
   - Deps: 7
 
 ### Checkpoint: Read
-- [ ] Criterios de éxito 5, 6 y 10 del spec cumplidos
-- [ ] Fixtures listos para copiar a `sonarr-analyzer-ios` y `sonarr-analyzer-and`
+- [x] Criterios de éxito 5, 6 y 10 del spec cumplidos
+- [x] Fixtures listos para copiar a `sonarr-analyzer-ios` y `sonarr-analyzer-and`
 - [ ] Revisión con el humano: **aquí pueden arrancar las apps**
 
 ## Phase 4: TLS

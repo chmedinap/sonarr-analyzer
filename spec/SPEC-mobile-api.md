@@ -163,6 +163,9 @@ Todo cuelga de `/api/v1`. Las respuestas son JSON; los ejemplos son abreviados.
 ```
 
 `history` sale de `get_time_series(user_id, series_id, "total_size_gb", instance)`.
+- `latest` es la fila de la serie en el análisis más reciente que la incluye (una serie que ya no está en Sonarr conserva su último dato).
+- Si Sonarr no aportó el dato, `year` llega como `"N/A"` y `status`, `codec` y `quality` como `"Unknown"`: son los valores por defecto que ya guarda `storage.py`.
+- Errores: 404 si la serie no tiene historial en esa instancia o la instancia no es del usuario; 422 (validación de FastAPI) si `series_id` no es un entero.
 
 ### My Profile (web)
 

@@ -2,6 +2,7 @@
 Mobile API (sonarr_analyzer.api): the v1 contract in spec/SPEC-mobile-api.md.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -383,3 +384,65 @@ def test_dashboard_dates_carry_the_server_offset(client, alice_token, monkeypatc
 def test_dashboard_of_another_users_instance_is_404(client, alice_token):
     assert _get(client, "/instances/bobs/dashboard", alice_token).status_code == 404
     assert _get(client, "/instances/nope/dashboard", alice_token).status_code == 404
+
+
+# --- read: series detail ---------------------------------------------------------------
+
+
+def test_series_detail_matches_the_contract_fixture(client, alice_token):
+    response = _get(client, "/instances/home/series/3", alice_token)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "Gamma"
+    assert [h["size_gb"] for h in body["history"]] == [30.0, 29.0, 28.0]
+    assert body["latest"]["date"] == "2026-10-01T03:00:00+00:00"
+    assert body["latest"]["mb_per_min"] is None
+    _golden("series", body)
+
+
+def test_series_detail_404_for_unknown_series_or_foreign_instance(client, alice_token, library):
+    assert _get(client, "/instances/home/series/999", alice_token).status_code == 404
+    assert _get(client, "/instances/empty/series/1", alice_token).status_code == 404
+    assert _get(client, "/instances/bobs/series/1", alice_token).status_code == 404
+
+
+def test_series_detail_of_alices_library_is_404_for_bob(client, alice_token):
+    bob_token = _login(client, username="bob").json()["token"]
+    assert _get(client, "/instances/home/series/1", bob_token).status_code == 404
+
+
+# --- every endpoint: no secrets, no NaN --------------------------------------------------
+
+
+def test_no_endpoint_leaks_secrets_or_nan(client, alice_token, users):
+    forbidden = [
+        "secret-sonarr-key",
+        "sonarr:8989",
+        "sonarr_url",
+        "api_token",
+        "token_hash",
+        "password",
+        hashlib.sha256(alice_token.encode()).hexdigest(),
+        "NaN",
+    ]
+    params = {"name": "home", "series_id": "1"}
+    checked = []
+    for route in app.routes:
+        if "GET" not in getattr(route, "methods", ()) or not route.path.startswith("/api/v1"):
+            continue
+        path = route.path.format(**params)
+        response = client.get(path, headers=_bearer(alice_token))
+        assert response.status_code == 200, path
+        if path.endswith("openapi.json"):
+            continue  # the schema names fields (e.g. "password" in LoginRequest), not values
+        for needle in forbidden:
+            assert needle not in response.text, (path, needle)
+        checked.append(route.path)
+
+    assert set(checked) >= {
+        "/api/v1/health",
+        "/api/v1/me",
+        "/api/v1/instances",
+        "/api/v1/instances/{name}/dashboard",
+        "/api/v1/instances/{name}/series/{series_id}",
+    }

@@ -377,3 +377,39 @@ def instance_dashboard(name: str, user: CurrentUser, tokens: Tokens, db: History
         **_lists(db, user["id"], name, ov),
         "schedule": _schedule(ov.schedule),
     }
+
+
+@app.get("/api/v1/instances/{name}/series/{series_id}")
+def series_detail(
+    name: str, series_id: int, user: CurrentUser, tokens: Tokens, db: History
+) -> Dict:
+    """One series: its row in the newest analysis that has it, and its size history."""
+    _require_instance(tokens, user["id"], name)
+    history = db.get_time_series(user["id"], series_id, "total_size_gb", name)
+    if history is None or len(history) == 0:
+        raise HTTPException(status_code=404, detail="Series not found")
+    rows = db.load_analysis(user["id"], history["analysis_date"].iloc[-1], name)
+    row = rows[rows["series_id"] == series_id].iloc[0].to_dict()
+    return {
+        "series_id": series_id,
+        "title": row["series_title"],
+        "year": row.get("year"),
+        "status": row.get("status"),
+        "latest": {
+            "date": _iso(row["analysis_date"]),
+            "episode_count": _int(row.get("episode_count")),
+            "size_gb": _num(row.get("total_size_gb")),
+            "avg_size_mb": _num(row.get("avg_size_mb")),
+            "mb_per_min": _num(row.get("mb_per_min")),
+            "codec": row.get("primary_codec"),
+            "quality": row.get("primary_quality"),
+            "saving_gb": _num(row.get("potential_savings_gb")),
+            "target_mb_per_min": _num(row.get("target_mb_per_min")),
+            "z_score": _num(row.get("z_score")),
+            "is_outlier": bool(row.get("is_outlier")),
+        },
+        "history": [
+            {"date": _iso(d), "size_gb": _num(gb)}
+            for d, gb in zip(history["analysis_date"], history["total_size_gb"])
+        ],
+    }
