@@ -8,16 +8,21 @@ import os
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import datetime
 from functools import lru_cache
-from typing import Annotated, Deque, Dict, Optional
+from typing import Annotated, Any, Deque, Dict, List, Optional
 
+import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 import sonarr_analyzer
-from sonarr_analyzer import config
+from sonarr_analyzer import config, dashboard
 from sonarr_analyzer.auth import UserManager
+from sonarr_analyzer.overview import Overview, load_overview
+from sonarr_analyzer.security import TokenManager
+from sonarr_analyzer.storage import HistoryDatabase
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
@@ -28,6 +33,9 @@ logger = logging.getLogger(__name__)
 API_VERSION = 1
 MAX_FAILURES = 10
 FAILURE_WINDOW_S = 10 * 60
+TOP_ROWS = 5  # as many as the web Dashboard shows
+PROJECTION_DAYS_WITHOUT_RUNWAY = 182
+INSTANCE_STATUS = {"connected": "ok", "unreachable": "error"}
 
 app = FastAPI(
     title="Sonarr Analyzer API",
@@ -41,6 +49,16 @@ app = FastAPI(
 @lru_cache(maxsize=1)
 def get_user_manager() -> UserManager:
     return UserManager(config.users_db_path())
+
+
+@lru_cache(maxsize=1)
+def get_token_manager() -> TokenManager:
+    return TokenManager(config.tokens_db_path(), config.master_key_path())
+
+
+@lru_cache(maxsize=1)
+def get_history_db() -> HistoryDatabase:
+    return HistoryDatabase(config.history_db_path())
 
 
 class FailureLimiter:
@@ -77,6 +95,8 @@ class FailureLimiter:
 
 login_limiter = FailureLimiter()
 Users = Annotated[UserManager, Depends(get_user_manager)]
+Tokens = Annotated[TokenManager, Depends(get_token_manager)]
+History = Annotated[HistoryDatabase, Depends(get_history_db)]
 Credentials = Annotated[
     Optional[HTTPAuthorizationCredentials], Depends(HTTPBearer(auto_error=False))
 ]
@@ -148,3 +168,212 @@ def logout(user: CurrentUser, users: Users) -> Response:
 @app.get("/api/v1/me")
 def me(user: CurrentUser) -> Dict:
     return {"id": user["id"], "username": user["username"]}
+
+
+# --- read: instances and dashboard ------------------------------------------------------
+
+
+def _num(value) -> Optional[float]:
+    """float, or None for missing / NaN (JSON has no NaN)."""
+    if value is None or pd.isna(value):
+        return None
+    return float(value)
+
+
+def _int(value) -> Optional[int]:
+    return None if value is None or pd.isna(value) else int(value)
+
+
+def _iso(value) -> Optional[str]:
+    """ISO 8601 with the server's UTC offset. Stored dates are naive server-local time."""
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return None
+    moment = pd.Timestamp(value).floor("s").to_pydatetime()
+    if moment.tzinfo is None:
+        moment = moment.astimezone()  # naive: interpret in the process time zone (TZ)
+    return moment.isoformat(timespec="seconds")
+
+
+def _require_instance(tokens: TokenManager, user_id: int, name: str) -> None:
+    if name not in {i["instance_name"] for i in tokens.list_instances(user_id)}:
+        raise HTTPException(status_code=404, detail="Instance not found")
+
+
+def _value(row: Optional[Dict], key: str) -> Any:
+    return None if not row else row.get(key)
+
+
+def _runway(ov: Overview) -> Dict:
+    if ov.runway is not None:
+        r = ov.runway
+        return {
+            "status": "ok",
+            "days": _num(r.days),
+            "date": _iso(r.date),
+            "earliest": _iso(r.earliest),
+            "latest": _iso(r.latest),
+        }
+    status = "not_growing" if ov.trend is not None and ov.free_gb is not None else "unknown"
+    return {"status": status, "days": None, "date": None, "earliest": None, "latest": None}
+
+
+def _metrics(ov: Overview) -> Dict:
+    latest = ov.latest
+    return {
+        "series": _int(_value(latest, "total_series")),
+        "series_delta": _int(ov.delta("total_series")),
+        "episodes": _int(_value(latest, "total_episodes")),
+        "episodes_delta": _int(ov.delta("total_episodes")),
+        "storage_gb": _num(_value(latest, "total_storage_gb")),
+        "storage_delta_gb": _num(ov.delta("total_storage_gb")),
+        "disk_free_gb": _num(ov.free_gb),
+        "disk_total_gb": _num(ov.total_gb),
+        "runway": _runway(ov),
+        "runway_with_reencode_days": (
+            _num(ov.runway_with_reencode.days) if ov.runway_with_reencode else None
+        ),
+        "recoverable_gb": _num(ov.recoverable_gb),
+        "candidate_count": ov.candidate_count,
+        "outliers": _int(_value(latest, "outlier_count")),
+        "outliers_delta": _int(ov.delta("outlier_count")),
+    }
+
+
+def _forecast(ov: Overview) -> Dict:
+    points = [
+        {"date": _iso(r["analysis_date"]), "storage_gb": _num(r["total_storage_gb"])}
+        for r in (ov.trends.to_dict("records") if len(ov.trends) else [])
+    ]
+    trend = ov.trend
+    if trend is None:
+        return {
+            "points": points,
+            "gb_per_month": None,
+            "r_squared": None,
+            "capacity_gb": None,
+            "projection": [],
+        }
+    end = (
+        ov.runway.date
+        if ov.runway
+        else trend.last_date + pd.Timedelta(days=PROJECTION_DAYS_WITHOUT_RUNWAY)
+    )
+    ends = [trend.last_date, end]
+    return {
+        "points": points,
+        "gb_per_month": _num(trend.gb_per_month),
+        "r_squared": _num(trend.r_squared),
+        # Same capacity line as the web chart: storage now plus the free space left
+        "capacity_gb": _num(trend.last_value_gb + ov.free_gb) if ov.free_gb is not None else None,
+        "projection": [
+            {"date": _iso(d), "storage_gb": _num(gb)} for d, gb in zip(ends, trend.predict(ends))
+        ],
+    }
+
+
+def _records(df: pd.DataFrame) -> List[Dict]:
+    return df.to_dict("records") if len(df) else []
+
+
+def _lists(db: HistoryDatabase, user_id: int, name: str, ov: Overview) -> Dict:
+    full = ov.latest_full
+    rows = db.load_analysis(user_id, full["analysis_date"], name) if full else None
+    metric = (full or {}).get("outlier_metric", "avg_size_mb")
+    comparison = (
+        db.compare_dates(user_id, ov.previous["analysis_date"], ov.latest["analysis_date"], name)
+        if ov.previous
+        else None
+    )
+    return {
+        "candidates": [
+            {
+                "series_id": int(r["series_id"]),
+                "title": r["title"],
+                "codec": r.get("primary_codec"),
+                "quality": r.get("primary_quality"),
+                "size_gb": _num(r.get("total_size_gb")),
+                "mb_per_min": _num(r.get("mb_per_min")),
+                "target_mb_per_min": _num(r.get("target_mb_per_min")),
+                "saving_gb": _num(r.get("potential_savings_gb")),
+            }
+            for r in _records(dashboard.candidates(rows, TOP_ROWS))
+        ],
+        "outliers": [
+            {
+                "series_id": int(r["series_id"]),
+                "title": r["title"],
+                "codec": r["codec"],
+                "metric": r["metric"],
+                "value": _num(r["value"]),
+                "times_avg": _num(r["times_avg"]),
+                "z_score": _num(r["z_score"]),
+                "kind": r["kind"],
+                "why": r["why"],
+            }
+            for r in _records(dashboard.outliers(rows, metric, limit=TOP_ROWS))
+        ],
+        "changes": [
+            {
+                "series_id": int(r["series_id"]),
+                "title": r["series_title"],
+                "status": r["change"],
+                "size_change_gb": _num(r["size_change_gb"]),
+                "episodes_change": _int(r["episodes_change"]),
+            }
+            for r in _records(dashboard.changes(comparison, TOP_ROWS))
+        ],
+    }
+
+
+def _schedule(schedule: Optional[Dict]) -> Optional[Dict]:
+    if not schedule:
+        return None
+    return {
+        "enabled": bool(schedule["enabled"]),
+        "frequency_hours": _int(schedule["frequency_hours"]),
+        "mode": schedule.get("mode"),
+        "last_run": _iso(schedule.get("last_run")),
+        "next_run": _iso(schedule.get("next_run")),
+        "last_status": schedule.get("last_status"),
+        "last_error": schedule.get("last_error"),
+    }
+
+
+@app.get("/api/v1/instances")
+def instances(user: CurrentUser, tokens: Tokens) -> List[Dict]:
+    """The user's Sonarr instances (never their URL or API key)."""
+    return [
+        {
+            "name": i["instance_name"],
+            "last_status": INSTANCE_STATUS.get(i["last_status"]),
+            "last_checked_at": _iso(i["last_checked_at"]),
+        }
+        for i in tokens.list_instances(user["id"])
+    ]
+
+
+@app.get("/api/v1/instances/{name}/dashboard")
+def instance_dashboard(name: str, user: CurrentUser, tokens: Tokens, db: History) -> Dict:
+    """Everything the Dashboard shows for one instance, from saved history only."""
+    _require_instance(tokens, user["id"], name)
+    ov = load_overview(db, user["id"], name)
+    latest = ov.latest
+    return {
+        "instance": name,
+        "generated_at": _iso(datetime.now()),
+        "latest_analysis": (
+            {
+                "date": _iso(latest["analysis_date"]),
+                "mode": latest.get("mode"),
+                "source": latest.get("source"),
+                "triggered_by": latest.get("triggered_by"),
+                "duration_s": _num(latest.get("duration_s")),
+            }
+            if latest
+            else None
+        ),
+        "metrics": _metrics(ov),
+        "forecast": _forecast(ov),
+        **_lists(db, user["id"], name, ov),
+        "schedule": _schedule(ov.schedule),
+    }

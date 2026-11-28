@@ -129,7 +129,7 @@ Todo cuelga de `/api/v1`. Las respuestas son JSON; los ejemplos son abreviados.
   },
   "forecast": {
     "points": [{"date": "...", "storage_gb": 18100.0}],
-    "gb_per_month": 95.3, "r_squared": 0.97,
+    "gb_per_month": 95.3, "r_squared": 0.97, "capacity_gb": 21354.5,
     "projection": [{"date": "...", "storage_gb": 18500.0}]
   },
   "candidates": [{"series_id": 1, "title": "...", "codec": "h264", "quality": "Bluray-1080p",
@@ -145,7 +145,10 @@ Todo cuelga de `/api/v1`. Las respuestas son JSON; los ejemplos son abreviados.
 - Cada lista trae como máximo 5 elementos, como el Dashboard web.
 - `runway.status` vale `"ok"`, `"not_growing"` o `"unknown"`. Los demás campos de `runway` son `null` si no es `"ok"`.
 - Sin análisis, la respuesta es 200 con `latest_analysis: null`, listas vacías y métricas en `null`.
-- `forecast.projection` es la recta del trend, desde la última fecha hasta el `runway.date` (o 6 meses si no hay runway).
+- `forecast.projection` son 2 puntos de la recta del trend: la última fecha y el `runway.date` (o 6 meses después si no hay runway). Sin trend: `[]`, y `gb_per_month`, `r_squared` y `capacity_gb` son `null`.
+- `forecast.capacity_gb` es la línea de capacidad del gráfico web: el tamaño actual según el trend más el espacio libre.
+- `instances[].last_status` traduce el resultado guardado del último test de conexión: `connected` → `"ok"`, `unreachable` → `"error"`, nunca probado → `null`.
+- Ejemplos completos y vigentes: `tests/fixtures/api/*.json`. Los valida `tests/test_api.py`, y `UPDATE_API_FIXTURES=1` los regenera.
 
 `GET /instances/{name}/series/{series_id}`:
 

@@ -2,6 +2,14 @@
 Mobile API (sonarr_analyzer.api): the v1 contract in spec/SPEC-mobile-api.md.
 """
 
+import json
+import math
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,6 +17,11 @@ import sonarr_analyzer
 from sonarr_analyzer import api
 from sonarr_analyzer.api import app
 from sonarr_analyzer.auth import MAX_FAILED_ATTEMPTS, UserManager
+from sonarr_analyzer.security import TokenManager
+from sonarr_analyzer.storage import HistoryDatabase
+from sonarr_analyzer.ui.library import candidates_table, changes_table, outliers_table
+
+FIXTURES = Path(__file__).parent / "fixtures" / "api"
 
 
 @pytest.fixture
@@ -141,3 +154,232 @@ def test_auth_logs_never_contain_secrets(client, users, caplog):
     assert "password123" not in caplog.text
     assert "wrong-password" not in caplog.text
     assert "alice" in caplog.text  # events are logged, just not secrets
+
+
+# --- read: instances and dashboard -------------------------------------------------------
+
+
+@pytest.fixture
+def utc(monkeypatch):
+    """Stored dates are server-local; pin the zone so offsets are deterministic."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.fixture
+def library(tmp_path, users, utc):
+    """alice has instances "home" (3 full analyses + schedule) and "empty"; bob has "bobs"."""
+    tokens = TokenManager(str(tmp_path / "tokens.db"), str(tmp_path / ".master.key"))
+    history = HistoryDatabase(str(tmp_path / "history.db"))
+    app.dependency_overrides[api.get_token_manager] = lambda: tokens
+    app.dependency_overrides[api.get_history_db] = lambda: history
+
+    users.create_user("bob", "password123")
+    alice = users.get_user_by_username("alice")["id"]
+    bob = users.get_user_by_username("bob")["id"]
+    for uid, name in ((alice, "home"), (alice, "empty"), (bob, "bobs")):
+        tokens.save_token(uid, "http://sonarr:8989", "secret-sonarr-key", name)
+    tokens.record_status(alice, "home", True, "Connected")
+    conn = sqlite3.connect(tmp_path / "tokens.db")
+    conn.execute(
+        "UPDATE user_tokens SET last_checked_at='2026-10-01T03:05:00' WHERE last_status IS NOT NULL"
+    )
+    conn.commit()
+    conn.close()
+
+    stats = {
+        "metric": "mb_per_min",
+        "mean": 38.0,
+        "std": 30.0,
+        "outlier_count": 1,
+        "outlier_percentage": 33.3,
+    }
+    for i, day in enumerate(("2026-09-01", "2026-09-15", "2026-10-01")):
+        df = pd.DataFrame(
+            {
+                "series_id": [1, 2, 3],
+                "title": ["Alpha", "Beta", "Gamma"],
+                "year": ["2019", "2021", "2015"],
+                "status": ["continuing", "ended", "ended"],
+                "episode_count": [10, 5, 8 + i],
+                "total_size_gb": [50.0 + i * 10, 20.0, 30.0 - i],
+                "avg_size_mb": [5120.0, 4096.0, 3840.0],
+                "z_score": [2.5, -0.5, -1.0],
+                "is_outlier": [True, False, False],
+                "primary_quality": ["Bluray-1080p", "WEBDL-1080p", "HDTV-720p"],
+                "primary_codec": ["H.264", "HEVC", "H.264"],
+                "mb_per_min": [80.0, 20.0, float("nan")],
+                "total_minutes": [600.0, 250.0, 400.0],
+                "potential_savings_gb": [25.0, 0.0, 2.0],
+                "target_mb_per_min": [40.0, None, 7.5],
+            }
+        )
+        history.save_analysis(
+            alice,
+            df,
+            stats,
+            f"{day} 03:00:00",
+            instance_name="home",
+            disk_total_gb=13000,
+            disk_free_gb=2100 - i * 30,
+            recoverable_gb=27.0,
+            candidate_count=2,
+            source="scheduled",
+            duration_s=42.5,
+        )
+    history.save_schedule(alice, "home", 24)
+    conn = sqlite3.connect(tmp_path / "history.db")
+    conn.execute(
+        "UPDATE schedules SET next_run='2026-10-02 03:00:00', last_run='2026-10-01 03:00:00', "
+        "last_status='ok'"
+    )
+    conn.commit()
+    conn.close()
+    yield {"alice": alice, "bob": bob, "history": history}
+
+
+@pytest.fixture
+def alice_token(client, library):
+    return _login(client).json()["token"]
+
+
+def _get(client, path, token):
+    return client.get(f"/api/v1{path}", headers=_bearer(token))
+
+
+def _golden(name, payload):
+    """Compare with tests/fixtures/api/<name>.json (UPDATE_API_FIXTURES=1 rewrites it).
+    The apps copy these files: they are the contract examples."""
+    path = FIXTURES / f"{name}.json"
+    if os.environ.get("UPDATE_API_FIXTURES") == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    assert payload == json.loads(path.read_text())
+
+
+def _without_generated_at(payload):
+    assert payload.pop("generated_at").endswith("+00:00")
+    return payload
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k, v
+            yield from _walk(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _walk(v)
+
+
+def test_read_endpoints_need_a_token(client, library):
+    assert client.get("/api/v1/instances").status_code == 401
+    assert client.get("/api/v1/instances/home/dashboard").status_code == 401
+
+
+def test_instances_lists_only_own_instances_without_sonarr_secrets(client, alice_token):
+    response = _get(client, "/instances", alice_token)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [i["name"] for i in body] == ["empty", "home"]
+    assert body[1]["last_status"] == "ok"
+    assert body[0]["last_status"] is None
+    assert "secret-sonarr-key" not in response.text
+    assert "sonarr:8989" not in response.text
+
+
+def test_health_and_instances_fixtures(client, alice_token):
+    _golden("health", client.get("/api/v1/health").json())
+    _golden("instances", _get(client, "/instances", alice_token).json())
+
+
+def test_dashboard_matches_the_contract_fixture(client, alice_token):
+    response = _get(client, "/instances/home/dashboard", alice_token)
+    assert response.status_code == 200
+    _golden("dashboard", _without_generated_at(response.json()))
+
+
+def test_dashboard_without_analyses(client, alice_token):
+    response = _get(client, "/instances/empty/dashboard", alice_token)
+    assert response.status_code == 200
+    body = _without_generated_at(response.json())
+    assert body["latest_analysis"] is None
+    assert body["candidates"] == body["outliers"] == body["changes"] == []
+    assert body["schedule"] is None
+    assert all(v is None for k, v in body["metrics"].items() if k != "runway")
+    assert body["metrics"]["runway"]["status"] == "unknown"
+    _golden("dashboard_empty", body)
+
+
+def test_dashboard_lists_what_the_web_lists(client, alice_token, library):
+    body = _get(client, "/instances/home/dashboard", alice_token).json()
+    history, alice = library["history"], library["alice"]
+    rows = history.load_analysis(alice, "2026-10-01 03:00:00", "home")
+    comparison = history.compare_dates(alice, "2026-09-15 03:00:00", "2026-10-01 03:00:00", "home")
+
+    assert [c["title"] for c in body["candidates"]] == list(candidates_table(rows)["Series"])
+    assert [o["title"] for o in body["outliers"]] == list(
+        outliers_table(rows, "mb_per_min")["Series"]
+    )
+    assert [c["title"] for c in body["changes"]] == list(changes_table(comparison)["Series"])
+    assert body["metrics"]["series"] == 3
+    assert body["metrics"]["storage_delta_gb"] == pytest.approx(9.0)
+
+
+def test_dashboard_lists_are_capped_at_five(client, alice_token, library):
+    history, alice = library["history"], library["alice"]
+    many = pd.DataFrame(
+        {
+            "series_id": list(range(1, 9)),
+            "title": [f"S{i}" for i in range(1, 9)],
+            "episode_count": [10] * 8,
+            "total_size_gb": [100.0] * 8,
+            "avg_size_mb": [5000.0] * 8,
+            "z_score": [3.0] * 8,
+            "is_outlier": [True] * 8,
+            "primary_codec": ["H.264"] * 8,
+            "mb_per_min": [80.0] * 8,
+            "potential_savings_gb": [10.0 + i for i in range(8)],
+        }
+    )
+    history.save_analysis(
+        alice,
+        many,
+        {
+            "metric": "mb_per_min",
+            "mean": 80.0,
+            "std": 1.0,
+            "outlier_count": 8,
+            "outlier_percentage": 100.0,
+        },
+        "2026-10-15 03:00:00",
+        instance_name="home",
+    )
+
+    body = _get(client, "/instances/home/dashboard", alice_token).json()
+    assert len(body["candidates"]) == len(body["outliers"]) == len(body["changes"]) == 5
+
+
+def test_dashboard_has_no_nan_and_no_secrets(client, alice_token):
+    response = _get(client, "/instances/home/dashboard", alice_token)
+    assert "NaN" not in response.text
+    assert "secret-sonarr-key" not in response.text
+    for _, value in _walk(response.json()):
+        assert not (isinstance(value, float) and math.isnan(value))
+
+
+def test_dashboard_dates_carry_the_server_offset(client, alice_token, monkeypatch):
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    body = _get(client, "/instances/home/dashboard", alice_token).json()
+    assert body["latest_analysis"]["date"] == "2026-10-01T03:00:00-04:00"
+    assert body["schedule"]["next_run"] == "2026-10-02T03:00:00-04:00"
+
+
+def test_dashboard_of_another_users_instance_is_404(client, alice_token):
+    assert _get(client, "/instances/bobs/dashboard", alice_token).status_code == 404
+    assert _get(client, "/instances/nope/dashboard", alice_token).status_code == 404

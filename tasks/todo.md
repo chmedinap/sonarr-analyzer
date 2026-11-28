@@ -82,7 +82,7 @@ Definition of Done de cada tarea (además de su Acceptance):
 
 ## Phase 3: Read slice (desbloquea iOS y Android)
 
-- [ ] **Task 7: `/instances` y `/instances/{name}/dashboard`** (M)
+- [x] **Task 7: `/instances` y `/instances/{name}/dashboard`** (M)
   - Qué: serializador común (NaN → `null`, fechas ISO 8601 con offset del `TZ`), payload del Dashboard desde `load_overview` + `dashboard.py` (top 5, `runway.status`, `forecast.projection`), 404 para instancias ajenas o inexistentes. Se generan `tests/fixtures/api/{health,instances,dashboard,dashboard_empty}.json`.
   - Acceptance:
     - Las claves y los tipos coinciden con el contrato del spec.
