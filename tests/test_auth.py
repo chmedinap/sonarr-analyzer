@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import threading
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -208,6 +209,46 @@ class TestUserManager(unittest.TestCase):
         self.manager.update_password(user["id"], "newpassword1")
         self.assertIsNone(self.manager.get_user(user["id"])["locked_until"])
         self.assertTrue(self.manager.authenticate("target", "newpassword1")[0])
+
+    def test_parallel_wrong_passwords_still_lock_the_account(self):
+        self.manager.create_user("target", "password123")
+        barrier = threading.Barrier(20)
+        messages = []
+
+        def guess(i, barrier, messages):
+            barrier.wait()
+            messages.append(UserManager(self.test_db).authenticate("target", f"wrong{i}")[2])
+
+        threads = [threading.Thread(target=guess, args=(i, barrier, messages)) for i in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        checked = sum(m == "Invalid username or password" for m in messages)
+        self.assertLessEqual(checked, MAX_FAILED_ATTEMPTS)
+        success, _, msg = self.manager.authenticate("target", "password123")
+        self.assertFalse(success)
+        self.assertIn("Too many failed attempts", msg)
+
+    def test_database_errors_do_not_leak_into_the_sign_in_message(self):
+        self.manager.create_user("target", "password123")
+        with unittest.mock.patch(
+            "sonarr_analyzer.auth.connect",
+            side_effect=sqlite3.OperationalError("disk I/O error: /app/data/users.db"),
+        ):
+            success, _, msg = self.manager.authenticate("target", "password123")
+        self.assertFalse(success)
+        self.assertEqual(msg, "Sign-in failed")
+
+    def test_has_users_raises_instead_of_claiming_there_are_none(self):
+        """False would show the first-account form to anyone while the database fails."""
+        self.manager.create_user("target", "password123")
+        with unittest.mock.patch(
+            "sonarr_analyzer.auth.connect", side_effect=sqlite3.OperationalError("locked")
+        ):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.manager.has_users()
 
     def test_unknown_user_message_matches_wrong_password(self):
         self.manager.create_user("target", "password123")

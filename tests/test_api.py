@@ -108,11 +108,10 @@ def test_wrong_password_is_401_and_counts_towards_lockout(client, users):
 
 
 def test_sign_in_errors_do_not_reveal_internals(client, users, monkeypatch):
-    monkeypatch.setattr(
-        users,
-        "authenticate",
-        lambda u, p: (False, None, "Authentication error: database is locked (/app/data/users.db)"),
-    )
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked (/app/data/users.db)")
+
+    monkeypatch.setattr("sonarr_analyzer.auth.connect", broken)
     response = _login(client)
     assert response.status_code == 401
     assert response.json()["detail"] == "Sign-in failed"

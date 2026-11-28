@@ -104,6 +104,11 @@ MIGRATIONS = [
 ]
 
 
+def _locked_message(until: datetime, now: datetime) -> str:
+    minutes = int((until - now).total_seconds()) // 60
+    return f"Too many failed attempts. Try again in {minutes + 1} minute(s)"
+
+
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -172,8 +177,9 @@ class UserManager:
             with connect(self.db_path) as conn:
                 return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0
         except Exception:
+            # Raise, never False: False shows the first-account form to anyone
             logger.exception("Error counting users")
-            return False
+            raise
 
     def create_user(self, username: str, password: str) -> Tuple[bool, str]:
         try:
@@ -206,44 +212,45 @@ class UserManager:
             now = datetime.now()
             with connect(self.db_path) as conn:
                 row = conn.execute(
-                    """
-                    SELECT id, username, password_hash, is_active, failed_attempts, locked_until
-                    FROM users WHERE username = ?
-                    """,
+                    "SELECT id, username, password_hash, is_active FROM users WHERE username = ?",
                     (username,),
                 ).fetchone()
+            if not row:
+                self._verify_password(password, self._dummy_hash)
+                return False, None, "Invalid username or password"
 
-                if not row:
-                    self._verify_password(password, self._dummy_hash)
-                    return False, None, "Invalid username or password"
+            user_id, username, password_hash, is_active = row
+            # One atomic step before the slow bcrypt check: count this attempt (starting over
+            # if a lock has expired) and read the lock. Parallel guesses each get their own
+            # number, so at most MAX_FAILED_ATTEMPTS passwords are ever checked per lock.
+            with connect(self.db_path) as conn:
+                attempt, locked_until = conn.execute(
+                    """
+                    UPDATE users SET
+                        failed_attempts = CASE WHEN locked_until <= :now THEN 1
+                                               ELSE failed_attempts + 1 END,
+                        locked_until = CASE WHEN locked_until <= :now THEN NULL
+                                            ELSE locked_until END
+                    WHERE id = :id
+                    RETURNING failed_attempts, locked_until
+                    """,
+                    {"now": now.isoformat(), "id": user_id},
+                ).fetchone()
+            if locked_until:
+                return False, None, _locked_message(datetime.fromisoformat(locked_until), now)
+            if attempt > MAX_FAILED_ATTEMPTS:
+                return False, None, _locked_message(self._lock(user_id, username, now), now)
 
-                user_id, username, password_hash, is_active, failed, locked_until = row
-                if locked_until and datetime.fromisoformat(locked_until) > now:
-                    minutes = (
-                        int((datetime.fromisoformat(locked_until) - now).total_seconds()) // 60
-                    )
-                    return (
-                        False,
-                        None,
-                        f"Too many failed attempts. Try again in {minutes + 1} minute(s)",
-                    )
+            if not self._verify_password(password, password_hash):
+                if attempt == MAX_FAILED_ATTEMPTS:
+                    self._lock(user_id, username, now)
+                return False, None, "Invalid username or password"
 
-                if not self._verify_password(password, password_hash):
-                    failed += 1
-                    lock = None
-                    if failed >= MAX_FAILED_ATTEMPTS:
-                        lock = (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
-                        failed = 0
-                        logger.warning("Locking account %r after repeated failures", username)
-                    conn.execute(
-                        "UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?",
-                        (failed, lock, user_id),
-                    )
-                    return False, None, "Invalid username or password"
-                # Only after the password: otherwise this reveals that a disabled account exists
+            with connect(self.db_path) as conn:
                 if not is_active:
+                    # Only after the password: otherwise this reveals a disabled account
+                    conn.execute("UPDATE users SET failed_attempts = 0 WHERE id = ?", (user_id,))
                     return False, None, "User account is disabled"
-
                 conn.execute(
                     """
                     UPDATE users SET last_login = ?, failed_attempts = 0, locked_until = NULL
@@ -251,11 +258,23 @@ class UserManager:
                     """,
                     (now.isoformat(), user_id),
                 )
-
             return True, {"id": user_id, "username": username}, "Authentication successful"
-        except Exception as e:
+        except Exception:
+            # The exception text (paths, SQLite errors) is for the log, not for the sign-in form
             logger.exception("Authentication error")
-            return False, None, f"Authentication error: {str(e)}"
+            return False, None, "Sign-in failed"
+
+    def _lock(self, user_id: int, username: str, now: datetime) -> datetime:
+        """Lock the account. The counter is kept, so guesses already in flight stay locked out;
+        it starts over when the lock expires (see authenticate)."""
+        until = now + timedelta(minutes=LOCKOUT_MINUTES)
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE users SET locked_until = COALESCE(locked_until, ?) WHERE id = ?",
+                (until.isoformat(), user_id),
+            )
+        logger.warning("Locking account %r after repeated failures", username)
+        return until
 
     def verify_password(self, user_id: int, password: str) -> bool:
         """Check a user's password without logging in (no last_login or lockout update)."""
