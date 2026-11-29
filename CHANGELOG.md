@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.8.0 (2026-11-29)
+
+> Upgrading from v0.7 needs no manual steps. The metric strip on the Dashboard and Analysis now shows Runway, Free disk, Recoverable, Storage and Outliers; series and episode counts are in the Dashboard header.
 
 ### Changed
 - 🔄 The Dashboard leads with the decision: the forecast line now reads "Disk full ≈ Apr 2029 · re-encoding → Aug 2032 (+41 mo)", and **Recoverable** says how many months re-encoding adds (*17 series · +41 mo runway*). The figure was only on the Analysis page before
