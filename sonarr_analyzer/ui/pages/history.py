@@ -139,7 +139,7 @@ def _forecast_tab(ov: Overview) -> None:
 
     with st.container(border=True):
         head, cap = st.columns([3, 1], vertical_alignment="bottom")
-        head.subheader("Library size and forecast", anchor=False)
+        head.header("Library size and forecast", anchor=False)
         cap.number_input(
             "Custom capacity (TB)",
             min_value=0.0,
@@ -383,6 +383,6 @@ def _codec_tab(db: HistoryDatabase, user_id: int, inst: str) -> None:
         yaxis=dict(autorange="reversed"),
     )
     with st.container(border=True):
-        st.subheader(f"Storage share by {(group_by or 'Codec').lower()}", anchor=False)
+        st.header(f"Storage share by {(group_by or 'Codec').lower()}", anchor=False)
         st.plotly_chart(fig, config={"displayModeBar": False})
     st.caption("Codec data comes from full analyses only (v0.5+). Fast runs are skipped.")

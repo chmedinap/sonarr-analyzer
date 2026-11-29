@@ -199,10 +199,17 @@ def test_dashboard_metrics_from_history(logged_in):
     _seed_history(_uid(logged_in))
     _go(logged_in, "dashboard")
     metrics = {m.label: m.value for m in logged_in.metric}
-    assert metrics["Series"] == "3"
+    assert list(metrics) == ["Runway", "Free disk", "Recoverable", "Storage", "Outliers"]
     assert metrics["Recoverable"] == "27 GB"
     assert metrics["Free disk"] == "1.99 TB"  # 2040 GB
     assert metrics["Runway"].startswith("~")
+    # Counts moved to the header. Re-encoding 27 GB at +61 GB/mo buys under half a month,
+    # so the forecast line leaves it out (test_library covers the line with a gain)
+    assert any("3 series · 23 episodes" in c.value for c in logged_in.caption)
+    assert any(m.value.startswith("Disk full ≈") for m in logged_in.markdown)
+    # Seeded data is from 2026: older than a month with no schedule
+    assert any("days old" in w.value for w in logged_in.warning)
+    assert [b.label for b in logged_in.button if b.label == "New analysis"]
 
 
 def test_links_switch_page_and_tab(logged_in):
@@ -506,7 +513,7 @@ def _texts(at):
 def test_profile_without_devices_says_so(logged_in):
     _go(logged_in, "profile")
     _assert_ok(logged_in)
-    assert "Mobile devices" in [h.value for h in logged_in.subheader]
+    assert "Mobile devices" in [h.value for h in logged_in.header]
     assert "No devices yet" in _texts(logged_in)
 
 

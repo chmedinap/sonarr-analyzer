@@ -22,6 +22,15 @@ NEGATIVE = "#c4352a"
 WARNING = "#c98a1a"
 MUTED = "#9ba2ac"
 CODEC_COLORS = {"H.264": WARNING, "HEVC": ACCENT, "AV1": POSITIVE}
+BAND = "rgba(43,99,198,0.12)"
+# The same tokens in the dark theme (docs/design): Plotly and pandas Stylers need literal colours
+DARK_TOKENS = {
+    ACCENT: "#78a8f3",
+    POSITIVE: "#58c792",
+    NEGATIVE: "#f07a6d",
+    WARNING: "#e3a94e",
+    BAND: "rgba(120,168,243,0.12)",
+}
 
 # Pill colours (Streamlit theme colour names)
 CHANGE_PILLS = {"New": "blue", "Grown": "orange", "Shrunk": "green", "Removed": "green"}
@@ -73,6 +82,28 @@ def fmt_months(days: Optional[float]) -> str:
 
 def fmt_hours(hours: int) -> str:
     return f"{hours} h" if hours < 24 else f"{hours // 24} d"
+
+
+def fmt_every(hours: int) -> str:
+    """How often a schedule runs, as a person would say it: 'daily', 'every 6 h'."""
+    names = {24: "daily", 168: "weekly"}
+    if hours in names:
+        return names[hours]
+    return f"every {hours // 24} d" if hours % 24 == 0 else f"every {hours} h"
+
+
+def is_dark() -> bool:
+    """Whether the browser shows the dark theme (unknown on the very first run: light)."""
+    try:
+        return st.context.theme.type == "dark"
+    except Exception:  # outside a script run, e.g. in tests
+        return False
+
+
+def themed(color: str, dark: Optional[bool] = None) -> str:
+    """A light-theme token, or its dark-theme twin when the dark theme is on."""
+    dark = is_dark() if dark is None else dark
+    return DARK_TOKENS.get(color, color) if dark else color
 
 
 def mono(text: str) -> str:
@@ -135,11 +166,11 @@ def section_header(
     tab: Optional[str] = None,
     key: Optional[str] = None,
 ) -> None:
-    """Section heading with an optional right-aligned link to another page."""
+    """Section heading with an optional link to another page, right after the title
+    (a table's toolbar appears over its top-right corner on hover and would cover it)."""
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.subheader(title, anchor=False, width="content")
+        st.header(title, anchor=False, width="content")
         if link and page:
-            st.space("stretch")
             section_link(link, page, tab, key)
 
 
@@ -203,8 +234,10 @@ def forecast_chart(
     legend: bool = True,
     today: bool = True,
 ) -> None:
-    """Library size (TB): history, dashed trend, ±2σ band and a capacity line."""
+    """Library size (TB): history, dashed trend, ±2σ band and the line where it fills the disks
+    (the free space plus today's library: other data on those disks doesn't count)."""
     dates = pd.to_datetime(trends["analysis_date"])
+    accent, negative, muted = themed(ACCENT), themed(NEGATIVE), MUTED
     fig = go.Figure()
     if trend is not None:
         end = trend.last_date + pd.Timedelta(days=horizon_days)
@@ -221,7 +254,7 @@ def forecast_chart(
                     x=list(future) + list(future[::-1]),
                     y=list(predicted + band) + list((predicted - band)[::-1]),
                     fill="toself",
-                    fillcolor="rgba(43,99,198,0.12)",
+                    fillcolor=themed(BAND),
                     line=dict(width=0),
                     hoverinfo="skip",
                     name="Likely range",
@@ -233,7 +266,7 @@ def forecast_chart(
                 y=predicted,
                 mode="lines",
                 name="Trend",
-                line=dict(color=ACCENT, width=2, dash="dash"),
+                line=dict(color=accent, width=2, dash="dash"),
                 hovertemplate="%{y:.2f} TB",
             )
         )
@@ -243,7 +276,7 @@ def forecast_chart(
             y=trends["total_storage_gb"] / 1024,
             mode="lines+markers",
             name="Library size",
-            line=dict(color=ACCENT, width=2.5),
+            line=dict(color=accent, width=2.5),
             marker=dict(size=5),
             hovertemplate="%{y:.2f} TB",
         )
@@ -251,14 +284,15 @@ def forecast_chart(
     if capacity_gb:
         fig.add_hline(
             y=capacity_gb / 1024,
-            line=dict(color=NEGATIVE, width=1.5, dash="dash"),
-            annotation_text=f"Capacity {capacity_gb / 1024:.1f} TB",
+            line=dict(color=negative, width=1.5, dash="dash"),
+            annotation_text=f"Full at {fmt_size(capacity_gb)}",
             annotation_position="top left",
-            annotation_font_color=NEGATIVE,
+            annotation_font_color=negative,
         )
     if today:
-        fig.add_vline(x=datetime.now(), line=dict(color=MUTED, width=1, dash="dot"))
-    fig.update_yaxes(ticksuffix=" TB")
+        fig.add_vline(x=datetime.now(), line=dict(color=muted, width=1, dash="dot"))
+    # From zero, so growth isn't exaggerated by a truncated axis
+    fig.update_yaxes(ticksuffix=" TB", rangemode="tozero")
     st.plotly_chart(_layout(fig, height, legend), config={"displayModeBar": False})
 
 
@@ -274,7 +308,7 @@ def share_bar(shares: pd.DataFrame, label_col: str, value_col: str, height: int 
                 x=[row[value_col] / total * 100],
                 name=name,
                 orientation="h",
-                marker_color=CODEC_COLORS.get(name, MUTED),
+                marker_color=themed(CODEC_COLORS.get(name, MUTED)),
                 hovertemplate=f"{name}: %{{x:.0f}}%<extra></extra>",
             )
         )
@@ -309,11 +343,12 @@ def color_text(df: pd.DataFrame, colors: Dict[str, str], precision: Optional[Dic
     styler = df.style.format({c: f"{{:,.{d}f}}" for c, d in digits.items()}, na_rep="—")
     for column, color in colors.items():
         if column in df:
-            styler = styler.map(lambda _v, c=color: f"color: {c}", subset=[column])
+            styler = styler.map(lambda _v, c=themed(color): f"color: {c}", subset=[column])
     return styler
 
 
 def signed_int(value: Optional[float]) -> Optional[str]:
-    if value is None:
+    """'+3' / '-2'; None for no value or no change, so a strip shows no '0' pill."""
+    if not value:
         return None
-    return f"{int(value):+,d}" if value else "0"
+    return f"{int(value):+,d}"

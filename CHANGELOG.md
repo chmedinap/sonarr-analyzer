@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- 🔄 The Dashboard leads with the decision: the forecast line now reads "Disk full ≈ Apr 2029 · re-encoding → Aug 2032 (+41 mo)", and **Recoverable** says how many months re-encoding adds (*17 series · +41 mo runway*). The figure was only on the Analysis page before
+- 🔄 The metric strip (Dashboard and Analysis) shows **Runway, Free disk, Recoverable, Storage and Outliers**, in that order. Series and episodes moved to the Dashboard header (*30 series · 1,960 episodes (+7)*), and a change of 0 no longer shows a "0" pill
+- 🔄 **Free disk** names the other data on the library's disks (*6.27 TB other data*), and the forecast chart's line reads *Full at 5.45 TB*: the disk-full line is the free space plus today's library, so it was lower than the disks' total without saying why. The chart's axis now starts at 0
+- 🔄 The Dashboard warns when its numbers may be out of date: the last scheduled analysis failed (with the reason), the latest analysis is older than two scheduled runs, or older than 30 days with no schedule
+- 🔄 Outliers on the Dashboard show their kind (*Old codec* or *High bitrate*), so a high-bitrate series no longer looks like something to re-encode; candidate sizes and savings show their unit (GB)
+- 🔄 "Run analysis" and "Run first analysis" on the Dashboard are now **New analysis**: they open the Analysis page, they don't start one. Schedules read *daily* / *weekly* / *every 6 h*
+
+### Fixed
+- 🔧 Dark theme: chart lines, savings, z-scores and codec colours used the light theme's colours (3.3:1 on the dark background); primary buttons had white text at 2.4:1 and now use #3a6fd1 (4.8:1)
+- 🔧 Captions (sidebar section labels, page subtitles, the sign-in page) were 4.1–4.2:1, under the 4.5:1 small text needs; they now use the theme's muted colour at full opacity
+- 🔧 On phones the sidebar opened over the page on every load, covering the Dashboard; it now starts closed on narrow screens
+- 🔧 Section headings are h2 under the page's h1 (they were h3, skipping a level), at the same size; the "All N →" links sit next to their heading, where a table's toolbar no longer covers them on hover
+- 🔧 The sidebar showed two dividers with nothing between them for an instance without analyses
+
 ## v0.7.2 (2026-11-28)
 
 ### Security
