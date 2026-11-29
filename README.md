@@ -60,7 +60,6 @@ Or locally, with Python 3.12+: `pip install -r requirements-dev.txt && pre-commi
 app.py              # Streamlit shell: navigation, sidebar, sign-in gating
 sonarr_analyzer/    # Analysis, storage, auth, scheduler, mobile API (api.py), TLS, one module per UI page
 tests/              # pytest suite; fixtures/api/ holds the API contract examples the apps use
-spec/, tasks/       # Specs and task lists
 docs/design/        # UI design reference
 ```
 

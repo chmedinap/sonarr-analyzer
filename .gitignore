@@ -37,3 +37,7 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/
+
+# Private planning docs (local only)
+spec/
+tasks/
