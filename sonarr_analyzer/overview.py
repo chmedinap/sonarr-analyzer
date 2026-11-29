@@ -36,6 +36,16 @@ class Overview:
         return _value(self.latest_full, "recoverable_gb")
 
     @property
+    def other_gb(self) -> Optional[float]:
+        """Space on the library's disks taken by other data (it shrinks the runway's
+        capacity); None when unknown or under 1% of the disks."""
+        storage = _value(self.latest, "total_storage_gb")
+        if self.total_gb is None or self.free_gb is None or storage is None:
+            return None
+        other = self.total_gb - self.free_gb - storage
+        return other if other > 0.01 * self.total_gb else None
+
+    @property
     def candidate_count(self) -> Optional[int]:
         value = _value(self.latest_full, "candidate_count")
         return int(value) if value is not None else None

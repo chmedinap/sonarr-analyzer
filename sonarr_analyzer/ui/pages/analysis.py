@@ -330,7 +330,7 @@ def _savings_tab(result: AnalysisResult, ov) -> None:
             )
 
     head, action = st.columns([4, 1], vertical_alignment="center")
-    head.subheader("Re-encode candidates", anchor=False)
+    head.header("Re-encode candidates", anchor=False)
     if len(candidates):
         action.download_button(
             "Download CSV",
@@ -366,7 +366,7 @@ def _savings_tab(result: AnalysisResult, ov) -> None:
     z = st.session_state.get("analysis_z")
     unit = METRIC_UNITS.get(metric, "MB/ep")
     detail = f" above z {z:.1f}" if z else ""
-    st.subheader(f"Outliers · {len(outliers)} series{detail} in {unit}", anchor=False)
+    st.header(f"Outliers · {len(outliers)} series{detail} in {unit}", anchor=False)
     table_df = outliers_table(df, metric, result.stats.get("mean"))
     if len(table_df):
         view = table_df.drop(columns=["Codec"]).assign(Kind=as_pills(table_df["Kind"]))
@@ -459,7 +459,7 @@ def _charts_tab(result: AnalysisResult) -> None:
     metric = result.stats.get("metric", METRIC_PER_EPISODE)
     left, right = st.columns([3, 2])
     with left:
-        st.subheader(f"Top series by {METRIC_LABELS[metric]}", anchor=False)
+        st.header(f"Top series by {METRIC_LABELS[metric]}", anchor=False)
         top = df.nlargest(20, metric).iloc[::-1]
         fig = go.Figure()
         for flag, name, color in ((True, "Outlier", NEGATIVE), (False, "Normal", ACCENT)):
@@ -482,7 +482,7 @@ def _charts_tab(result: AnalysisResult) -> None:
         )
         st.plotly_chart(fig, config={"displayModeBar": False})
     with right:
-        st.subheader("Storage by codec", anchor=False)
+        st.header("Storage by codec", anchor=False)
         if "primary_codec" not in df or (df["primary_codec"] == "Unknown").all():
             st.caption("Codec data needs a full analysis.")
             return

@@ -21,8 +21,9 @@ showErrorDetails = "none"
 baseRadius = "0.5rem"
 showWidgetBorder = true
 metricValueFontSize = "22px"
-# st.title = page title (22px/700), st.subheader = section heading (16px/600)
-headingFontSizes = ["22px", "18px", "16px", "15px", "14px", "14px"]
+# st.title = page title (h1, 22px/700), st.header = section heading (h2, 16px/600): no h3
+# under an h1 with nothing between them
+headingFontSizes = ["22px", "16px", "15px", "14px", "14px", "14px"]
 headingFontWeights = [700, 600, 600, 600, 600, 600]
 
 [theme.light]
@@ -46,7 +47,9 @@ grayColor = "#5f6772"
 backgroundColor = "#f5f6f8"
 
 [theme.dark]
-primaryColor = "#78a8f3"
+# Primary buttons have white text: #3a6fd1 gives it 4.8:1 (the design's #78a8f3 gave 2.4:1).
+# Links and the blue in data keep #78a8f3.
+primaryColor = "#3a6fd1"
 backgroundColor = "#0f1216"
 secondaryBackgroundColor = "#161a20"
 textColor = "#e6e8eb"

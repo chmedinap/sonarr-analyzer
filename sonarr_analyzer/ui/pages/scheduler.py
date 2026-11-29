@@ -119,7 +119,7 @@ def _card(user_id: int, sched: Dict) -> None:
 
 def _add_schedule(user_id: int, unscheduled) -> None:
     with st.container(border=True):
-        st.subheader("Add schedule", anchor=False)
+        st.header("Add schedule", anchor=False)
         c1, c2, c3, c4 = st.columns([2, 3.2, 1.4, 1.2], vertical_alignment="bottom")
         name = c1.selectbox("Instance", unscheduled, key="new_sched_instance")
         hours = c2.segmented_control(

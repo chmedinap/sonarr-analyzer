@@ -64,7 +64,7 @@ def _change_password(user) -> None:
     user_mgr = get_user_manager()
     form_col, _ = st.columns([2, 3])
     with form_col, st.form("change_password", border=True):
-        st.subheader("Change password", anchor=False)
+        st.header("Change password", anchor=False)
         current_pw = st.text_input("Current password", type="password", key="cp_current")
         new_pw = st.text_input(
             "New password", type="password", key="cp_new", help="At least 8 characters"
@@ -87,7 +87,7 @@ def _change_password(user) -> None:
 
 def _mobile_devices(user) -> None:
     user_mgr = get_user_manager()
-    st.subheader("Mobile devices", anchor=False)
+    st.header("Mobile devices", anchor=False)
     st.caption(
         "Phones signed in to the mobile apps. Revoking a device signs it out on its next "
         "request; changing your password signs out all of them."

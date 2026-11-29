@@ -4,14 +4,14 @@ import streamlit as st
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui.components import (
     CHANGE_PILLS,
+    KIND_PILLS,
     NEGATIVE,
     POSITIVE,
     SCHEDULE_PILLS,
     as_pills,
     color_text,
     fmt_datetime,
-    fmt_hours,
-    fmt_month,
+    fmt_every,
     fmt_relative,
     forecast_chart,
     go_to,
@@ -25,9 +25,12 @@ from sonarr_analyzer.ui.components import (
 from sonarr_analyzer.ui.library import (
     candidates_table,
     changes_table,
+    forecast_line,
     latest_full_analysis,
+    library_counts,
     library_metrics,
     outliers_table,
+    staleness_warning,
 )
 from sonarr_analyzer.ui.resources import get_history_db
 from sonarr_analyzer.ui.session import current_instance, current_user
@@ -35,10 +38,11 @@ from sonarr_analyzer.ui.session import current_instance, current_user
 SAVINGS_TAB = "Savings & outliers"
 # Three tables share the row: keep everything but the series name narrow
 COMPACT_COLUMNS = {
-    "Series": st.column_config.TextColumn(width=150),
+    "Series": st.column_config.TextColumn(width=125),
     "Codec": st.column_config.TextColumn(width=55),
-    "Size": st.column_config.Column(width=55),
-    "Saving": st.column_config.Column(width=60),
+    "Kind": st.column_config.Column(width=95),
+    "Size (GB)": st.column_config.Column(width=68),
+    "Saving (GB)": st.column_config.Column(width=86),
     "MB/min": st.column_config.Column(width=60),
     "MB/ep": st.column_config.Column(width=60),
     "Z": st.column_config.Column(width=45),
@@ -47,11 +51,12 @@ COMPACT_COLUMNS = {
 
 def _caption(inst: str, ov) -> str:
     latest = ov.latest
-    parts = [f"Instance `{inst}`", f"Last analysis {fmt_datetime(latest['analysis_date'])}"]
+    parts = [f"Instance `{inst}`", library_counts(ov)]
+    parts.append(f"Last analysis {fmt_datetime(latest['analysis_date'])}")
     parts.append(f"{latest.get('mode', 'full')} mode")
     sched = ov.schedule
     if sched and sched.get("enabled"):
-        parts.append(f"scheduled every {fmt_hours(int(sched['frequency_hours']))}")
+        parts.append(f"scheduled {fmt_every(int(sched['frequency_hours']))}")
     elif sched:
         parts.append("schedule paused")
     else:
@@ -73,7 +78,7 @@ def render() -> None:
         page_header("Dashboard", f"Instance `{inst}`")
         st.info("No analysis yet for this instance. Run one to see storage, savings and runway.")
         st.button(
-            "Run first analysis",
+            "New analysis",
             type="primary",
             icon=":material/play_arrow:",
             on_click=go_to,
@@ -84,12 +89,16 @@ def render() -> None:
     actions = page_header("Dashboard", _caption(inst, ov))
     actions.button("History", icon=":material/history:", on_click=go_to, args=("history",))
     actions.button(
-        "Run analysis",
+        "New analysis",
         type="primary",
         icon=":material/play_arrow:",
         on_click=go_to,
         args=("analysis",),
     )
+
+    warning = staleness_warning(ov)
+    if warning:
+        st.warning(warning, icon=":material/schedule:")
 
     metric_strip(library_metrics(ov))
 
@@ -115,9 +124,8 @@ def render() -> None:
         )
         if len(candidates):
             view = candidates[["Series", "Codec", "Size (GB)", "Saving (GB)"]].head(8)
-            view = view.rename(columns={"Size (GB)": "Size", "Saving (GB)": "Saving"})
             table(
-                color_text(view, {"Saving": POSITIVE}, {"Size": 0, "Saving": 0}),
+                color_text(view, {"Saving (GB)": POSITIVE}, {"Size (GB)": 0, "Saving (GB)": 0}),
                 COMPACT_COLUMNS,
             )
         else:
@@ -132,19 +140,24 @@ def render() -> None:
             key="dash_outl",
         )
         if len(outliers):
-            view = outliers[["Series", "Codec", unit, "Z"]].head(8)
-            table(color_text(view, {"Z": NEGATIVE}), COMPACT_COLUMNS)
+            # Kind says whether there is something to do (old codec) or not (high bitrate)
+            view = outliers[["Series", "Kind", unit, "Z"]].head(8)
+            view = view.assign(Kind=as_pills(view["Kind"]))
+            table(
+                color_text(view, {"Z": NEGATIVE}),
+                {**COMPACT_COLUMNS, "Kind": pill_column("Kind", KIND_PILLS, width=95)},
+            )
         else:
             st.caption("No outliers in the latest full analysis.")
     with c3:
         if ov.previous:
-            st.subheader(
+            st.header(
                 f"Changes {_short_date(ov.previous['analysis_date'])} → "
                 f"{_short_date(ov.latest['analysis_date'])}",
                 anchor=False,
             )
         else:
-            st.subheader("Changes", anchor=False)
+            st.header("Changes", anchor=False)
         if len(changes):
             view = changes[["Series", "Status", "Δ Size"]].head(8)
             view = view.assign(Status=as_pills(view["Status"]))
@@ -158,14 +171,11 @@ def render() -> None:
 
     f_col, s_col = st.columns([3, 2])
     with f_col, st.container(border=True):
-        st.subheader("Storage forecast", anchor=False)
+        st.header("Storage forecast", anchor=False)
         if ov.trend is None:
             st.caption("Needs at least 3 analyses spanning more than a day.")
         else:
-            line = f"{ov.trend.gb_per_month:+.0f} GB/mo"
-            if ov.runway is not None:
-                line = f"Disk full ≈ **{fmt_month(ov.runway.date)}** · {line}"
-            st.markdown(line)
+            st.markdown(forecast_line(ov))
             capacity = ov.trend.last_value_gb + ov.free_gb if ov.free_gb is not None else None
             forecast_chart(ov.trends, ov.trend, capacity, height=130, legend=False)
     with s_col, st.container(border=True):
@@ -177,7 +187,7 @@ def render() -> None:
             rows = pd.DataFrame(
                 {
                     "Instance": [s["instance_name"] for s in schedules],
-                    "Every": [fmt_hours(int(s["frequency_hours"])) for s in schedules],
+                    "Runs": [fmt_every(int(s["frequency_hours"])) for s in schedules],
                     "Next": [
                         fmt_relative(s.get("next_run")) if s.get("enabled") else "—"
                         for s in schedules

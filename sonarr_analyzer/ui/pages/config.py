@@ -148,7 +148,7 @@ def _instances_table(user_id: int) -> None:
 def _add_form(user_id: int) -> None:
     form_col, _ = st.columns([3, 2])
     with form_col, st.form("add_instance", border=True):
-        st.subheader("Add instance", anchor=False)
+        st.header("Add instance", anchor=False)
         name = st.text_input("Name", placeholder="e.g. anime")
         url = st.text_input("Sonarr URL", placeholder="http://192.168.1.10:8989")
         api_key = st.text_input(

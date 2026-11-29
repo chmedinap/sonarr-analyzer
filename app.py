@@ -14,7 +14,7 @@ import streamlit as st
 from sonarr_analyzer import __version__
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui import session
-from sonarr_analyzer.ui.components import fmt_datetime, fmt_relative, fmt_size, literal
+from sonarr_analyzer.ui.components import fmt_datetime, fmt_relative, fmt_size, is_dark, literal
 from sonarr_analyzer.ui.pages import (
     analysis,
     config,
@@ -41,7 +41,8 @@ st.set_page_config(
     page_title="Sonarr Analyzer",
     page_icon=":material/monitoring:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    # "auto": open on desktop, closed on phones (where an open sidebar covers the page)
+    initial_sidebar_state="auto",
 )
 
 # The design's tighter page padding; the only CSS the app needs
@@ -52,6 +53,15 @@ LAYOUT_CSS = """
 [data-testid="stSidebarUserContent"] { padding-top: 0.5rem; }
 </style>
 """
+
+
+def caption_css() -> str:
+    """Captions in the theme's muted text colour at full opacity: Streamlit fades them with
+    opacity 0.6, which gives 4.1-4.2:1 on the light backgrounds, under the 4.5:1 that small
+    text needs."""
+    color = "#9ba2ac" if is_dark() else "#5f6772"
+    return f'<style>[data-testid="stCaptionContainer"] {{ color: {color}; opacity: 1; }}</style>'
+
 
 PageSpec = Tuple[str, str, str, Callable[[], None]]  # key, title, icon, render
 SECTIONS: List[Tuple[str, List[PageSpec]]] = [
@@ -110,6 +120,7 @@ def render_last_analysis() -> None:
     ov = load_overview(get_history_db(), session.current_user()["id"], session.current_instance())
     if not ov.has_data:
         return
+    st.divider()
     change = ov.delta("total_storage_gb")
     rows = [
         ("Date", fmt_datetime(ov.latest["analysis_date"], with_year=False)),
@@ -138,7 +149,6 @@ def render_sidebar() -> None:
             st.caption(f"**{section.upper()}**")
             for key, *_ in specs:
                 st.page_link(PAGES[key])
-        st.divider()
         render_last_analysis()
         st.divider()
         left, right = st.columns([3, 1], vertical_alignment="center")
@@ -154,6 +164,7 @@ PAGES: Dict[str, "st.Page"] = {}
 
 def main() -> None:
     get_scheduler()
+    st.html(caption_css())  # also on the sign-in and first-run pages
 
     if not get_user_manager().has_users():
         setup = st.Page(login.render_first_run, title="Create account", url_path="setup")
