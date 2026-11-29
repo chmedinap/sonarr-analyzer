@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:  # the release runs it on the tagged commit
 
 permissions:
   contents: read
@@ -48,25 +49,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -t sonarr-analyzer:ci .
-      - name: Start container and wait for health check
-        run: |
-          docker run -d --name sonarr-analyzer -p 8501:8501 sonarr-analyzer:ci
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:8501/_stcore/health; then
-              echo " - healthy"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "Container did not become healthy"
-          exit 1
-      - name: Check the scheduler process is running
-        run: |
-          sleep 5
-          # Match the exact argv so this checker's own command line doesn't count
-          docker exec sonarr-analyzer sh -c \
-            'for f in /proc/[0-9]*/cmdline; do tr "\0" " " < "$f"; echo; done' \
-            | grep -qx "python -m sonarr_analyzer.scheduler "
-      - name: Container logs
-        if: always()
-        run: docker logs sonarr-analyzer || true
+      - name: Start over http and https; check web app, mobile API and scheduler
+        run: .github/smoke-test.sh sonarr-analyzer:ci
