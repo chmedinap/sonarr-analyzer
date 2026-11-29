@@ -1,0 +1,69 @@
+name: Release
+
+# Pushing a tag vX.Y.Z publishes the image and the GitHub release from that exact commit.
+# `latest` moves only after the pushed image passes the smoke test.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: martitoci/sonarr-analyzer
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches __version__ and has a CHANGELOG section
+        run: |
+          grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" sonarr_analyzer/__init__.py \
+            || { echo "::error::sonarr_analyzer/__init__.py is not ${GITHUB_REF_NAME#v}"; exit 1; }
+          awk -v h="## ${GITHUB_REF_NAME} (" 'index($0, h) == 1 {f = 1; next} /^## v/ {f = 0} f' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" \
+            || { echo "::error::No '## ${GITHUB_REF_NAME} (' section in CHANGELOG.md"; exit 1; }
+          # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+          printf '\nDocker: `docker pull %s:%s` (also `latest`), for linux/amd64 and linux/arm64.\n' \
+            "$IMAGE" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push the version tag (amd64 and arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.ref_name }}
+
+      - name: Smoke-test the published image
+        run: |
+          docker pull "$IMAGE:$GITHUB_REF_NAME"
+          .github/smoke-test.sh "$IMAGE:$GITHUB_REF_NAME"
+
+      - name: Move latest to this version
+        run: docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$GITHUB_REF_NAME"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
