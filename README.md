@@ -69,7 +69,7 @@ The [development guide](https://sonarr-analyzer.dev/docs/development/) covers th
 
 ## Changes, support and license
 
-- Changes: [CHANGELOG.md](CHANGELOG.md)
+- Changes: [CHANGELOG.md](CHANGELOG.md) · How releases are cut: [RELEASING.md](RELEASING.md)
 - Issues: [GitHub Issues](https://github.com/chmedinap/sonarr-analyzer/issues) · Questions: [Discussions](https://github.com/chmedinap/sonarr-analyzer/discussions)
 - Image: [martitoci/sonarr-analyzer](https://hub.docker.com/r/martitoci/sonarr-analyzer) on Docker Hub, for linux/amd64 and linux/arm64
 - License: MIT, see [LICENSE](LICENSE). An independent project, not affiliated with Sonarr.

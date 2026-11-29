@@ -1,10 +1,11 @@
 name: Release
 
 # Pushing a tag vX.Y.Z publishes the image and the GitHub release from that exact commit.
-# `latest` moves only after the pushed image passes the smoke test.
+# `latest` moves only after the pushed image passes the smoke test. Process: RELEASING.md.
 on:
   push:
-    tags: ["v*"]
+    # Plain versions only: a tag like v1.0.0-rc1 must not move `latest`
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
@@ -27,6 +28,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # all branches, to check where the tag sits
+
+      - name: Check the tag is on main or a release branch
+        run: |
+          git branch -r --contains "$GITHUB_SHA" | grep -Eq '^ *origin/(main|release/.+)$' \
+            || { echo "::error::$GITHUB_REF_NAME is not on main or a release/* branch"; exit 1; }
 
       - name: Check the tag matches __version__ and has a CHANGELOG section
         run: |
