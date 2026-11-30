@@ -649,3 +649,19 @@ def test_compose_file_bounds_the_logs():
     compose = (Path(APP).parent / "docker-compose.yml").read_text()
     bounded = r'logging:\s+driver: json-file\s+options:\s+max-size: "10m"\s+max-file: "3"'
     assert re.search(bounded, compose)
+
+
+def test_the_project_logo_is_used_on_sign_in_and_in_the_app(monkeypatch):
+    """One brand mark (the website's logo) instead of a Material icon in three sizes."""
+    from sonarr_analyzer.ui.components import LOGO
+
+    assert LOGO.is_file() and 'fill="#2b63c6"' in LOGO.read_text()
+    calls = []
+    monkeypatch.setattr(st, "logo", lambda image, **kw: calls.append((str(image), kw)))
+    resources.get_user_manager().create_user("alice", "password123")
+    at = _app()
+    assert len(at.get("image")), "the sign-in page shows the logo"
+    _login(at)
+    _assert_ok(at)
+    assert calls and calls[-1][0] == str(LOGO)
+    assert not [m.value for m in at.markdown if m.value.startswith("####")]
