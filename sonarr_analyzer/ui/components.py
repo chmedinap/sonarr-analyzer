@@ -6,6 +6,7 @@ tables, cross-page links and the forecast chart. Colours follow the theme in
 
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 import pandas as pd
@@ -14,6 +15,9 @@ import streamlit as st
 
 from sonarr_analyzer.dashboard import fmt_size  # noqa: F401 (re-exported for the pages)
 from sonarr_analyzer.forecast import StorageTrend
+
+# The project's logo, the same file as the website's (sonarr-analyzer-web/src/assets/logo.svg)
+LOGO = Path(__file__).parent / "assets" / "logo.svg"
 
 # Design tokens (light theme) for Plotly, which does not read the Streamlit theme
 ACCENT = "#2b63c6"

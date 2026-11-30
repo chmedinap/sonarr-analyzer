@@ -14,7 +14,14 @@ import streamlit as st
 from sonarr_analyzer import __version__
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui import session
-from sonarr_analyzer.ui.components import fmt_datetime, fmt_relative, fmt_size, is_dark, literal
+from sonarr_analyzer.ui.components import (
+    LOGO,
+    fmt_datetime,
+    fmt_relative,
+    fmt_size,
+    is_dark,
+    literal,
+)
 from sonarr_analyzer.ui.pages import (
     analysis,
     config,
@@ -39,7 +46,7 @@ logging.basicConfig(
 
 st.set_page_config(
     page_title="Sonarr Analyzer",
-    page_icon=":material/monitoring:",
+    page_icon=str(LOGO),
     layout="wide",
     # "auto": open on desktop, closed on phones (where an open sidebar covers the page)
     initial_sidebar_state="auto",
@@ -141,8 +148,10 @@ def render_last_analysis() -> None:
 
 def render_sidebar() -> None:
     user = session.current_user()
+    # Top left of the sidebar, and of the page when the sidebar is closed (phones)
+    st.logo(str(LOGO), size="large")
     with st.sidebar:
-        st.markdown("#### :material/monitoring: Sonarr Analyzer")
+        st.markdown("**Sonarr Analyzer**")
         st.caption(f"`v{__version__}`")
         render_instance_selector()
         for section, specs in SECTIONS:

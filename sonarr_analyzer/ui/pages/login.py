@@ -2,12 +2,15 @@ import streamlit as st
 
 from sonarr_analyzer import __version__
 from sonarr_analyzer.auth import LOCKOUT_MINUTES, MAX_FAILED_ATTEMPTS
+from sonarr_analyzer.ui.components import LOGO
 from sonarr_analyzer.ui.resources import get_user_manager
 from sonarr_analyzer.ui.session import login
 
 
 def _brand(subtitle: str) -> None:
-    st.title("Sonarr Analyzer", icon=":material/monitoring:", text_alignment="center", anchor=False)
+    with st.container(horizontal_alignment="center"):
+        st.image(str(LOGO), width=56)
+    st.title("Sonarr Analyzer", text_alignment="center", anchor=False)
     st.caption(subtitle, text_alignment="center")
 
 

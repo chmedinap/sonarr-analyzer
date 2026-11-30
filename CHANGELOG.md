@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- 🔧 The app now uses the project's logo (the same as the website's) everywhere: on the sign-in page, at the top left of the sidebar, and as the browser tab icon. Inside the app the brand was a small Material icon in a heading, and with the sidebar closed (on phones) there was no logo at all; now it stays in the page's top-left corner
+
 ## v0.8.0 (2026-11-29)
 
 > Upgrading from v0.7 needs no manual steps. The metric strip on the Dashboard and Analysis now shows Runway, Free disk, Recoverable, Storage and Outliers; series and episode counts are in the Dashboard header.
