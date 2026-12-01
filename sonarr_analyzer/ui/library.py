@@ -171,6 +171,8 @@ def outliers_table(
     df: Optional[pd.DataFrame], metric: str, mean_value: Optional[float] = None, limit=None
 ) -> pd.DataFrame:
     """Outliers with why they are large: an old codec (re-encode) or a high bitrate."""
+    if df is not None and metric not in df:
+        metric = METRIC_PER_EPISODE  # same fallback as dashboard.outliers
     unit = METRIC_UNITS.get(metric, METRIC_UNITS[METRIC_PER_EPISODE])
     columns = ["Series", "Codec", unit, "× avg", "Z", "Kind", "Why"]
     if df is None or len(df) == 0:

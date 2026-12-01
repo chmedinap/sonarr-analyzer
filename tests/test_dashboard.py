@@ -135,9 +135,8 @@ def test_outliers_table_output():
 
 def test_outliers_table_falls_back_to_per_episode_and_uses_given_mean():
     table = outliers_table(_analysis().drop(columns="mb_per_min"), "mb_per_min", 3000.0, limit=1)
-    # Current behaviour: the unit header is picked before the fallback, so it still reads
-    # MB/min while the values are MB per episode (pinned here; fixing it is a separate change)
-    assert list(table.columns) == ["Series", "Codec", "MB/min", "× avg", "Z", "Kind", "Why"]
+    # The header names the unit of the values shown, not the one asked for
+    assert list(table.columns) == ["Series", "Codec", "MB/ep", "× avg", "Z", "Kind", "Why"]
     assert table.to_dict("records")[0]["× avg"] == 3.0
     assert len(outliers_table(None, "mb_per_min")) == 0
 
