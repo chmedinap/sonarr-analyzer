@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- 🔧 The Outliers table on the Dashboard and Analysis titled its value column "MB/min" even when the analysis had no runtimes and the values were MB per episode. It now reads "MB/ep" in that case
 ## v0.8.1 (2026-11-29)
 
 ### Fixed
