@@ -214,3 +214,10 @@ def test_inactive_users_are_skipped(stores, tmp_path, monkeypatch):
     assert Scheduler(history, tokens, user_manager=users).run_due() == 1
     assert history.get_analysis_dates(alice, "default") != []
     assert history.get_analysis_dates(bob, "default") == []
+
+
+def test_demo_mode_runs_no_scheduler(monkeypatch, tmp_path):
+    monkeypatch.setenv("SONARR_ANALYZER_DEMO", "1")
+    monkeypatch.setenv("SONARR_ANALYZER_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(Scheduler, "run_forever", lambda self: pytest.fail("scheduler ran"))
+    scheduler_mod.main()

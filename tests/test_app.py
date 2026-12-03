@@ -389,6 +389,20 @@ def test_history_tabs_and_grouping(logged_in):
     assert {m.label: m.value for m in logged_in.metric}["Disk full"] == "Now"
 
 
+def test_series_trends_opens_on_the_series_that_grew_most(logged_in):
+    db = resources.get_history_db()
+    for day, sizes in (("2026-09-01", [50.0, 20.0, 30.0]), ("2026-10-01", [52.0, 20.0, 60.0])):
+        db.save_analysis(_uid(logged_in), _sample_df(total_size_gb=sizes), STATS, f"{day} 03:00:00")
+    # A series new in the latest analysis "grows" from nothing but has no trend to show
+    new = _sample_df(series_id=[4, 2, 3], title=["D", "B", "C"], total_size_gb=[500.0, 20.0, 60.0])
+    db.save_analysis(_uid(logged_in), new, STATS, "2026-10-15 03:00:00")
+    logged_in.session_state["current_instance"] = "default"
+    logged_in.session_state["history_tab"] = "Series trends"
+    _go(logged_in, "history")
+    _assert_ok(logged_in)
+    assert logged_in.selectbox(key="trend_series").value == 3  # "C", last alphabetically
+
+
 def test_scheduler_page_shows_errors_and_pauses(logged_in):
     user_id = _uid(logged_in)
     resources.get_token_manager().save_token(user_id, BASE, "k", "home")
@@ -665,3 +679,124 @@ def test_the_project_logo_is_used_on_sign_in_and_in_the_app(monkeypatch):
     _assert_ok(at)
     assert calls and calls[-1][0] == str(LOGO)
     assert not [m.value for m in at.markdown if m.value.startswith("####")]
+
+
+# ---------------------------------------------------------------------------
+# Demo mode (SONARR_ANALYZER_DEMO=1)
+# ---------------------------------------------------------------------------
+
+DEMO_PAGES = ["dashboard", "analysis", "history"]
+
+
+def _seed_demo():
+    """What sonarr_analyzer.demo.prepare leaves, minus the slow year of history."""
+    um = resources.get_user_manager()
+    um.create_user("demo", "unused-password")
+    user_id = um.get_user_by_username("demo")["id"]
+    for name in ("anime", "media-server"):
+        resources.get_token_manager().save_token(user_id, "http://sonarr.invalid:8989", "k", name)
+    _seed_history(user_id, "media-server")
+    return user_id
+
+
+@pytest.fixture
+def demo_mode(monkeypatch):
+    monkeypatch.setenv("SONARR_ANALYZER_DEMO", "1")
+
+
+@pytest.fixture
+def demo_app(demo_mode):
+    _seed_demo()
+    at = _app()
+    _assert_ok(at)
+    return at
+
+
+def test_demo_enters_without_signing_in(demo_app):
+    assert _title(demo_app) == "Dashboard"
+    assert demo_app.session_state.user["username"] == "demo"
+    assert not [b for b in demo_app.button if b.label == "Sign in"]
+
+
+def test_demo_opens_on_media_server(demo_app):
+    selector = demo_app.selectbox(key="sidebar_instance")
+    assert selector.options == ["anime", "media-server"]
+    assert selector.value == "media-server"
+    assert demo_app.session_state["current_instance"] == "media-server"
+
+
+def test_demo_has_no_sign_out(demo_app):
+    assert not [b for b in demo_app.button if b.key == "logout"]
+
+
+@pytest.mark.parametrize("page", DEMO_PAGES)
+def test_demo_read_only_pages_render(demo_app, page):
+    _go(demo_app, page)
+    _assert_ok(demo_app)
+    assert _title(demo_app) == TITLES[page]
+
+
+@pytest.mark.parametrize("page", sorted(set(PAGES) - set(DEMO_PAGES)))
+def test_demo_hides_every_other_page(demo_app, page):
+    _go(demo_app, page)
+    _assert_ok(demo_app)
+    assert _title(demo_app) == "Dashboard"
+    links = [link.proto.page for link in demo_app.get("page_link")]
+    assert links and not [p for p in links if p.endswith(page)]
+
+
+def test_demo_session_survives_the_daily_reset(demo_app):
+    um = resources.get_user_manager()
+    um.create_user("placeholder", "password123")  # the last user can't be deleted
+    assert um.delete_user(um.get_user_by_username("demo")["id"])[0]
+    um.create_user("demo", "another-password")
+
+    demo_app.run()
+    _assert_ok(demo_app)
+    assert demo_app.session_state.user["id"] == um.get_user_by_username("demo")["id"]
+    assert _title(demo_app) == "Dashboard"
+
+
+def test_demo_without_its_data_says_so(demo_mode):
+    at = _app()
+    _assert_ok(at)
+    assert any("demo data" in e.value for e in at.error)
+    assert not at.text_input  # neither the first-run form nor sign-in
+
+
+def _labels(at):
+    return [b.label for b in at.button]
+
+
+@pytest.mark.parametrize("page", DEMO_PAGES)
+def test_demo_banner_on_every_page(demo_app, page):
+    _go(demo_app, page)
+    banner = [i.value for i in demo_app.info if "Demo with example data" in i.value]
+    assert banner and "https://sonarr-analyzer.dev/docs/quick-start/" in banner[0]
+
+
+def test_no_demo_banner_outside_demo_mode(logged_in):
+    assert not [i for i in logged_in.info if "Demo with example data" in i.value]
+
+
+def test_demo_dashboard_has_no_actions_that_write(demo_app):
+    _go(demo_app, "dashboard")
+    assert "New analysis" not in _labels(demo_app)
+    assert not [b for b in demo_app.button if b.key == "dash_sched"]
+    assert "History" in _labels(demo_app)
+
+
+def test_demo_analysis_shows_the_saved_analysis_only(demo_app):
+    _go(demo_app, "analysis")
+    _assert_ok(demo_app)
+    assert "Run analysis" not in _labels(demo_app)
+    assert not [c for c in demo_app.caption if "sonarr.invalid" in c.value or "API key" in c.value]
+    assert not demo_app.warning
+    assert any("saved analysis" in c.value for c in demo_app.caption)
+
+
+def test_demo_history_cannot_be_managed(demo_app):
+    _go(demo_app, "history")
+    _assert_ok(demo_app)
+    assert not [e for e in demo_app.expander if "Manage history" in e.label]
+    assert not {"Delete analysis", "Clean up older analyses"} & set(_labels(demo_app))

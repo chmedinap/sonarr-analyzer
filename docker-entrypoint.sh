@@ -16,6 +16,20 @@ if [ ! -d "$DATA_DIR" ]; then
     mkdir -p "$DATA_DIR"
 fi
 
+# The public demo (SONARR_ANALYZER_DEMO=1) has made-up data and runs only the web app
+is_demo() { [ "${SONARR_ANALYZER_DEMO:-0}" = "1" ]; }
+
+# Demo mode: generate the example data before the web app starts. It refuses a data
+# directory with real data, which stops the container. Same usage as start_scheduler.
+prepare_demo() {
+    local prefix=()
+    while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
+    shift
+    [ "$1" = "streamlit" ] && is_demo || return 0
+    echo "🧪 Demo mode: generating example data..."
+    "${prefix[@]}" python -m sonarr_analyzer.demo || exit 1
+}
+
 # Run scheduled analyses in a dedicated process so they fire even when nobody has the
 # web UI open. The Streamlit app then skips its own in-process scheduler thread.
 # Usage: start_scheduler [command prefix, e.g. "$DROP"] -- "$@"
@@ -24,6 +38,7 @@ start_scheduler() {
     while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
     shift
     [ "$1" = "streamlit" ] || return 0
+    is_demo && return 0
 
     export SONARR_ANALYZER_SCHEDULER=0
     echo "⏰ Starting background scheduler..."
@@ -44,8 +59,8 @@ start_api() {
     while [ "$1" != "--" ]; do prefix+=("$1"); shift; done
     shift
     [ "$1" = "streamlit" ] || return 0
-    if [ "${SONARR_ANALYZER_API:-1}" = "0" ]; then
-        echo "📵 Mobile API disabled (SONARR_ANALYZER_API=0)"
+    if [ "${SONARR_ANALYZER_API:-1}" = "0" ] || is_demo; then
+        echo "📵 Mobile API disabled (SONARR_ANALYZER_API=0 or demo mode)"
         return 0
     fi
 
@@ -108,6 +123,7 @@ if [ "$(id -u)" = "0" ]; then
     DROP=(setpriv --reuid=appuser --regid=appuser --init-groups)
 
     setup_tls "${DROP[@]}" -- "$@"
+    prepare_demo "${DROP[@]}" -- "$@"
     start_scheduler "${DROP[@]}" -- "$@"
     start_api "${DROP[@]}" -- "$@"
 
@@ -134,6 +150,7 @@ else
     echo "✅ Data directory is writable"
 
     setup_tls -- "$@"
+    prepare_demo -- "$@"
     start_scheduler -- "$@"
     start_api -- "$@"
 

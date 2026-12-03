@@ -17,6 +17,7 @@ from sonarr_analyzer.analysis import (
     AnalysisResult,
     run_analysis,
 )
+from sonarr_analyzer.config import demo_enabled
 from sonarr_analyzer.media import DiskUsage
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.sonarr_client import DEFAULT_TIMEOUT, SonarrClient, SonarrError
@@ -238,10 +239,11 @@ def render() -> None:
     url = st.session_state.get("current_sonarr_url", "")
     api_key = st.session_state.get("current_api_key", "")
 
-    caption = f"Scan `{inst}` · {url} · API key ••••{api_key[-4:]}" if url and api_key else None
-    page_header("Analysis", caption)
+    demo = demo_enabled()  # read-only: the saved analysis, no scan and no connection details
+    scan = url and api_key and not demo
+    page_header("Analysis", f"Scan `{inst}` · {url} · API key ••••{api_key[-4:]}" if scan else None)
 
-    if not url or not api_key:
+    if not demo and (not url or not api_key):
         st.warning("No Sonarr instance is active.")
         st.button(
             "Add an instance",
@@ -251,7 +253,8 @@ def render() -> None:
         )
         return
 
-    _run_panel(user, inst, url, api_key)
+    if not demo:
+        _run_panel(user, inst, url, api_key)
 
     ov = load_overview(get_history_db(), user["id"], inst)
     result: Optional[AnalysisResult] = st.session_state.get("analysis_result")
@@ -513,7 +516,11 @@ def _episodes_tab(result: AnalysisResult) -> None:
     files = result.episodefile_df
     df = result.analysis_df
     if files is None or len(files) == 0:
-        st.info("Per-episode detail is only available right after a full analysis.")
+        st.info(
+            "Per-episode detail appears right after you run a full analysis on your own library."
+            if demo_enabled()
+            else "Per-episode detail is only available right after a full analysis."
+        )
         return
     titles = sorted(df["title"].tolist())
     title = st.selectbox("Series", titles, key="ep_series")

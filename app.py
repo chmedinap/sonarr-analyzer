@@ -11,7 +11,8 @@ from typing import Callable, Dict, List, Tuple
 
 import streamlit as st
 
-from sonarr_analyzer import __version__
+from sonarr_analyzer import __version__, demo
+from sonarr_analyzer.config import demo_enabled
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui import session
 from sonarr_analyzer.ui.components import (
@@ -92,11 +93,18 @@ SECTIONS: List[Tuple[str, List[PageSpec]]] = [
 ]
 
 
+# The public demo is read-only: pages that change settings or data are never registered,
+# so their URLs and actions don't exist there
+DEMO_PAGES = ("dashboard", "analysis", "history")
+
+
 def build_pages() -> Dict[str, "st.Page"]:
+    demo_mode = demo_enabled()
     return {
         key: st.Page(render, title=title, icon=icon, url_path=key, default=key == "dashboard")
         for _, specs in SECTIONS
         for key, title, icon, render in specs
+        if not demo_mode or key in DEMO_PAGES
     }
 
 
@@ -108,7 +116,8 @@ def render_instance_selector() -> None:
         names.append(current)  # used without saving
     if not names:
         st.caption("No Sonarr instance yet")
-        st.page_link(PAGES["instances"], label="Add an instance", icon=":material/add:")
+        if "instances" in PAGES:
+            st.page_link(PAGES["instances"], label="Add an instance", icon=":material/add:")
         return
 
     def switch() -> None:
@@ -155,14 +164,16 @@ def render_sidebar() -> None:
         st.caption(f"`v{__version__}`")
         render_instance_selector()
         for section, specs in SECTIONS:
-            st.caption(f"**{section.upper()}**")
-            for key, *_ in specs:
+            keys = [key for key, *_ in specs if key in PAGES]
+            if keys:
+                st.caption(f"**{section.upper()}**")
+            for key in keys:
                 st.page_link(PAGES[key])
         render_last_analysis()
         st.divider()
         left, right = st.columns([3, 1], vertical_alignment="center")
         left.markdown(f":material/account_circle: {literal(user['username'])}")
-        if right.button(
+        if not demo_enabled() and right.button(
             "", icon=":material/logout:", type="tertiary", help="Sign out", key="logout"
         ):
             session.logout()
@@ -171,16 +182,39 @@ def render_sidebar() -> None:
 PAGES: Dict[str, "st.Page"] = {}
 
 
+# The banner is the page's first element: start below Streamlit's fixed header (3.75rem)
+DEMO_CSS = '<style>[data-testid="stMainBlockContainer"] { padding-top: 4.5rem; }</style>'
+DEMO_BANNER = (
+    "**Demo with example data:** a made-up library, read-only. "
+    "[Install your own →](https://sonarr-analyzer.dev/docs/quick-start/)"
+)
+
+
+def enter_demo() -> bool:
+    """Sign this session in as the demo user, on the demo's main instance."""
+    user = get_user_manager().get_user_by_username(demo.DEMO_USER)
+    if user is None:
+        return False
+    session.login({"id": user["id"], "username": user["username"]})
+    session.activate_instance(demo.PROFILES[0].name)
+    return True
+
+
 def main() -> None:
     get_scheduler()
     st.html(caption_css())  # also on the sign-in and first-run pages
 
-    if not get_user_manager().has_users():
+    if demo_enabled():
+        # No sign-in: every visitor is the demo user. After the daily reset recreates
+        # that user, an open session simply enters again.
+        if not (session.is_logged_in() and session.refresh_user()) and not enter_demo():
+            st.error("The demo data is missing. It is created when the container starts.")
+            return
+    elif not get_user_manager().has_users():
         setup = st.Page(login.render_first_run, title="Create account", url_path="setup")
         st.navigation([setup], position="hidden").run()
         return
-
-    if not session.is_logged_in() or not session.refresh_user():
+    elif not session.is_logged_in() or not session.refresh_user():
         sign_in = st.Page(login.render_login, title="Sign in", url_path="login")
         st.navigation([sign_in], position="hidden").run()
         return
@@ -195,6 +229,9 @@ def main() -> None:
         st.switch_page(PAGES[target])
 
     render_sidebar()
+    if demo_enabled():
+        st.html(DEMO_CSS)
+        st.info(DEMO_BANNER, icon=":material/info:")
     current.run()
 
 

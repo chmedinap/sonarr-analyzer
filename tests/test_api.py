@@ -557,3 +557,11 @@ def test_no_endpoint_leaks_secrets_or_nan(client, alice_token, users):
         "/api/v1/instances/{name}/dashboard",
         "/api/v1/instances/{name}/series/{series_id}",
     }
+
+
+def test_demo_mode_serves_no_api(client, users, monkeypatch):
+    monkeypatch.setenv("SONARR_ANALYZER_DEMO", "1")
+    assert client.get("/api/v1/health").status_code == 404
+    login = client.post("/api/v1/auth/token", json={"username": "alice", "password": "x"})
+    assert login.status_code == 404
+    assert client.get("/api/v1/openapi.json").status_code == 404

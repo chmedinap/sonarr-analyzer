@@ -81,3 +81,9 @@ def test_main_fails_if_any_endpoint_is_down(monkeypatch, https_server):
     assert healthcheck.main() == 0
     monkeypatch.setattr(healthcheck, "urls", lambda: [https_server, "http://localhost:1/x"])
     assert healthcheck.main() == 1
+
+
+def test_demo_mode_checks_only_the_web_app(monkeypatch):
+    monkeypatch.setenv("SONARR_ANALYZER_DEMO", "1")
+    monkeypatch.delenv("SONARR_ANALYZER_API", raising=False)
+    assert healthcheck.urls() == ["http://localhost:8501/_stcore/health"]
