@@ -144,6 +144,9 @@ def main() -> None:
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    if config.demo_enabled():
+        logger.info("Demo mode: no scheduled analyses")
+        return
     scheduler = Scheduler(
         HistoryDatabase(config.history_db_path()),
         TokenManager(config.tokens_db_path(), config.master_key_path()),

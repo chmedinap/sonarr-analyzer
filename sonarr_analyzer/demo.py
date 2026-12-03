@@ -385,6 +385,14 @@ def main() -> int:
         print("This only runs in demo mode (SONARR_ANALYZER_DEMO=1).", file=sys.stderr)
         return 1
     try:
+        tls = config.tls_mode()
+    except ValueError:
+        tls = "invalid"
+    if tls != "none":
+        # The edge terminates TLS; the demo serves plain HTTP on loopback
+        print("Demo mode needs SONARR_ANALYZER_TLS=none (or unset).", file=sys.stderr)
+        return 1
+    try:
         prepare(datetime.now())
     except RealDataError as e:
         print(f"Demo mode refused to start: {e}", file=sys.stderr)

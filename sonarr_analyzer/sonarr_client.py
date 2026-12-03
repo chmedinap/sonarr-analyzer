@@ -75,6 +75,8 @@ class SonarrClient:
         retries: int = DEFAULT_RETRIES,
         pool_size: int = 10,
     ):
+        if config.demo_enabled():  # a UI path the demo missed fails loudly instead of connecting
+            raise SonarrError("The demo never connects to Sonarr")
         is_valid, url, error, warning = validate_url(base_url)
         if not is_valid:
             raise SonarrError(f"Invalid URL: {error}")

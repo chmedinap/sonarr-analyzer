@@ -14,6 +14,7 @@ from typing import Annotated, Any, Deque, Dict, List, Optional
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -46,6 +47,14 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None,
 )
+
+
+@app.middleware("http")
+async def no_api_in_demo(request: Request, call_next):
+    """The public demo has no API (no tokens, no pairing), even if uvicorn is started by hand."""
+    if config.demo_enabled():
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return await call_next(request)
 
 
 @app.middleware("http")

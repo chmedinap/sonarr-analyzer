@@ -35,8 +35,9 @@ def scheduler_poll_seconds() -> int:
 
 
 def in_app_scheduler_enabled() -> bool:
-    """False when a dedicated scheduler process runs instead (the Docker image does this)."""
-    return os.environ.get("SONARR_ANALYZER_SCHEDULER", "1") != "0"
+    """False when a dedicated scheduler process runs instead (the Docker image does this),
+    and in the demo, which never analyses."""
+    return os.environ.get("SONARR_ANALYZER_SCHEDULER", "1") != "0" and not demo_enabled()
 
 
 def allowed_sonarr_hosts() -> List[str]:
@@ -69,8 +70,8 @@ def tls_hostnames() -> List[str]:
 
 
 def api_enabled() -> bool:
-    """False when SONARR_ANALYZER_API=0: the container then runs no mobile API."""
-    return os.environ.get("SONARR_ANALYZER_API", "1") != "0"
+    """False when SONARR_ANALYZER_API=0, or in the demo: the container then runs no mobile API."""
+    return os.environ.get("SONARR_ANALYZER_API", "1") != "0" and not demo_enabled()
 
 
 def demo_enabled() -> bool:

@@ -124,3 +124,9 @@ def test_api_key_never_follows_a_redirect_to_another_host():
     with pytest.raises(SonarrError, match="redirected the request \\(HTTP 302\\)"):
         SonarrClient(BASE, "secret").get_series()
     assert [c.request.url for c in responses.calls] == [f"{BASE}/api/v3/series"]
+
+
+def test_demo_mode_never_builds_a_client(monkeypatch):
+    monkeypatch.setenv("SONARR_ANALYZER_DEMO", "1")
+    with pytest.raises(SonarrError, match="demo"):
+        SonarrClient("http://sonarr.invalid:8989", "key")

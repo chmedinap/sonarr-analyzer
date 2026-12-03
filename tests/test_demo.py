@@ -256,3 +256,19 @@ def test_main_never_prints_the_password(data_dir, seeded, monkeypatch, capsys):
     assert demo.main() == 0
     out = capsys.readouterr()
     assert "s3cret" not in out.out + out.err
+
+
+def test_demo_mode_turns_off_the_api_and_the_in_app_scheduler(monkeypatch):
+    monkeypatch.setenv("SONARR_ANALYZER_DEMO", "1")
+    monkeypatch.setenv("SONARR_ANALYZER_SCHEDULER", "1")
+    monkeypatch.setenv("SONARR_ANALYZER_API", "1")
+    assert not config.api_enabled()
+    assert not config.in_app_scheduler_enabled()
+
+
+@pytest.mark.parametrize("tls", ["self-signed", "bogus"])
+def test_main_refuses_tls_in_demo_mode(data_dir, seeded, monkeypatch, capsys, tls):
+    monkeypatch.setenv("SONARR_ANALYZER_TLS", tls)
+    assert demo.main() == 1
+    assert "SONARR_ANALYZER_TLS" in capsys.readouterr().err
+    assert not data_dir.exists() and seeded == []
