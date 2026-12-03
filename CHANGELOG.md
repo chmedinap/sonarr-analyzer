@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- ⚡ Full analyses spend about a third of the time they did computing each series' primary codec, quality and resolution (0.42 s → 0.13 s for 700 series), which was most of the work after Sonarr answers. Results are the same
+
 ## v0.9.0 (2026-12-03)
 
 > Upgrading from v0.8 needs no manual steps.
