@@ -2,16 +2,25 @@
 Public demo mode (SONARR_ANALYZER_DEMO=1): a made-up Sonarr library, so the demo never
 talks to a real Sonarr. Only the raw Sonarr data is invented; every number the app
 shows still comes from the real analysis code (run_analysis on a FakeSonarr).
+
+`python -m sonarr_analyzer.demo` runs before the web app on every start: it refuses a
+data directory with real data, otherwise wipes the demo's and generates it again.
 """
 
 import math
 import random
+import secrets
+import sys
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import lru_cache
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from sonarr_analyzer import config
 from sonarr_analyzer.analysis import run_analysis
+from sonarr_analyzer.auth import UserManager
+from sonarr_analyzer.security import TokenManager
 from sonarr_analyzer.storage import DATE_FORMAT, HistoryDatabase
 
 MB = 1024**2
@@ -307,3 +316,74 @@ def seed_history(db: HistoryDatabase, user_id: int, now: datetime) -> None:
                 source="manual" if manual else "scheduled",
                 triggered_by="demo" if manual else None,
             )
+
+
+# ---------------------------------------------------------------------------
+# Startup: guard and seed
+# ---------------------------------------------------------------------------
+
+MARKER = ".demo"  # in the data directory: everything there is the demo's to delete
+DEMO_USER = "demo"
+# Never contacted (.invalid can't resolve); the instances just need a saved connection
+FAKE_URL = "http://sonarr.invalid:8989"
+
+
+class RealDataError(Exception):
+    """The data directory holds something the demo didn't create."""
+
+
+def _demo_files() -> List[Path]:
+    dbs = [config.users_db_path(), config.tokens_db_path(), config.history_db_path()]
+    files = [Path(db + suffix) for db in dbs for suffix in ("", "-journal", "-wal", "-shm")]
+    return files + [Path(config.master_key_path())]
+
+
+def prepare(now: datetime) -> None:
+    """
+    Wipe and regenerate the demo's data in the data directory, dated up to `now`.
+    Raises RealDataError, before touching anything, unless the directory is empty or
+    carries the demo's marker.
+    """
+    data = config.data_dir()
+    data.mkdir(parents=True, exist_ok=True)
+    marker = data / MARKER
+    if any(data.iterdir()) and not marker.exists():
+        raise RealDataError(
+            f"{data} is not demo data: demo mode only starts on an empty data directory "
+            "or one it created. Never point SONARR_ANALYZER_DEMO=1 at a real install."
+        )
+    # Marker first: if seeding fails halfway, the next start may still clean up
+    marker.write_text("Sonarr Analyzer demo data: deleted and regenerated on every start.\n")
+    for path in _demo_files():
+        path.unlink(missing_ok=True)
+
+    users = UserManager(config.users_db_path())
+    # Nobody signs in with it: the web app enters as this user, and the API is off
+    ok, message = users.create_user(DEMO_USER, secrets.token_urlsafe(32))
+    if not ok:
+        raise RuntimeError(message)
+    user_id = users.get_user_by_username(DEMO_USER)["id"]
+    tokens = TokenManager(config.tokens_db_path(), config.master_key_path())
+    for profile in PROFILES:
+        ok, message = tokens.save_token(user_id, FAKE_URL, secrets.token_hex(16), profile.name)
+        if not ok:
+            raise RuntimeError(message)
+    seed_history(HistoryDatabase(config.history_db_path()), user_id, now)
+
+
+def main() -> int:
+    if not config.demo_enabled():
+        print("This only runs in demo mode (SONARR_ANALYZER_DEMO=1).", file=sys.stderr)
+        return 1
+    try:
+        prepare(datetime.now())
+    except RealDataError as e:
+        print(f"Demo mode refused to start: {e}", file=sys.stderr)
+        return 1
+    names = ", ".join(p.name for p in PROFILES)
+    print(f"Demo data ready: user '{DEMO_USER}', instances {names}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
