@@ -96,7 +96,15 @@ def _title(rng: random.Random) -> str:
         return f"{rng.choice(PLACES)} {rng.choice(PLACE_SUFFIXES)}"
     if form < 0.85:
         return f"{rng.choice(NOUNS)} of {rng.choice(PLACES)}"
-    return f"{rng.choice(ADJECTIVES)} {rng.choice(NOUNS)}s"
+    return f"{rng.choice(ADJECTIVES)} {_plural(rng.choice(NOUNS))}"
+
+
+def _plural(noun: str) -> str:
+    if noun.endswith("y"):
+        return noun[:-1] + "ies"
+    if noun.endswith(("s", "sh", "ch", "x")):
+        return noun + "es"
+    return noun + "s"
 
 
 def make_series(rng: random.Random, series_id: int, title: str) -> DemoSeries:
@@ -243,8 +251,8 @@ class Profile:
 
 
 PROFILES = (
-    Profile("media-server", 11, 420, 560, 6, 15, 3, other_gb=6000, free_end_gb=7000),
-    Profile("anime", 23, 110, 140, 3, 12, 1, other_gb=900, free_end_gb=500, runtime=(22, 25)),
+    Profile("media-server", 11, 380, 580, 6, 15, 3, other_gb=6000, free_end_gb=7000),
+    Profile("anime", 23, 90, 170, 3, 12, 1, other_gb=900, free_end_gb=250, runtime=(22, 25)),
 )
 
 
@@ -266,8 +274,9 @@ def _timeline(profile: Profile) -> Tuple[DemoSeries, ...]:
     for s in newcomers:
         events[s.id]["added"] = rng.randint(1, WEEKS)
     for s in newcomers[: profile.remuxes]:
-        mb = rng.uniform(70, 110)
-        events[s.id].update(codec="x265", resolution=2160, mb_per_min=mb)
+        # Short series: a long one at remux bitrates would be a terabyte jump in the chart
+        mb, episodes = rng.uniform(70, 110), rng.randint(6, 24)
+        events[s.id].update(codec="x265", resolution=2160, mb_per_min=mb, episodes=episodes)
     batch = rng.randint(WEEKS // 2, WEEKS - 6)
     hevc = [s for s in kept if s.codec == "x265"]
     for s in rng.sample(hevc, profile.reencoded):

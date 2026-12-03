@@ -90,6 +90,15 @@ def test_titles_are_unique(library):
     assert len(set(titles)) == len(titles)
 
 
+def test_plural_titles_read_right():
+    assert [demo._plural(n) for n in ("Ferry", "Parish", "Compass", "Lantern")] == [
+        "Ferries",
+        "Parishes",
+        "Compasses",
+        "Lanterns",
+    ]
+
+
 def test_same_seed_same_library():
     a = FakeSonarr(make_library(50, seed=3), disk_total_gb=1000, other_gb=0)
     b = FakeSonarr(make_library(50, seed=3), disk_total_gb=1000, other_gb=0)
