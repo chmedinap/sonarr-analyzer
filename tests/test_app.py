@@ -389,6 +389,20 @@ def test_history_tabs_and_grouping(logged_in):
     assert {m.label: m.value for m in logged_in.metric}["Disk full"] == "Now"
 
 
+def test_series_trends_opens_on_the_series_that_grew_most(logged_in):
+    db = resources.get_history_db()
+    for day, sizes in (("2026-09-01", [50.0, 20.0, 30.0]), ("2026-10-01", [52.0, 20.0, 60.0])):
+        db.save_analysis(_uid(logged_in), _sample_df(total_size_gb=sizes), STATS, f"{day} 03:00:00")
+    # A series new in the latest analysis "grows" from nothing but has no trend to show
+    new = _sample_df(series_id=[4, 2, 3], title=["D", "B", "C"], total_size_gb=[500.0, 20.0, 60.0])
+    db.save_analysis(_uid(logged_in), new, STATS, "2026-10-15 03:00:00")
+    logged_in.session_state["current_instance"] = "default"
+    logged_in.session_state["history_tab"] = "Series trends"
+    _go(logged_in, "history")
+    _assert_ok(logged_in)
+    assert logged_in.selectbox(key="trend_series").value == 3  # "C", last alphabetically
+
+
 def test_scheduler_page_shows_errors_and_pauses(logged_in):
     user_id = _uid(logged_in)
     resources.get_token_manager().save_token(user_id, BASE, "k", "home")

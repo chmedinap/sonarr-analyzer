@@ -296,13 +296,33 @@ def _compare_tab(db: HistoryDatabase, user_id: int, inst: str, dates: List[str])
 # ---------------------------------------------------------------------------
 
 
+def _most_grown(db: HistoryDatabase, user_id: int, inst: str, ids: List[int]) -> int:
+    """The series in both the first and the latest analysis whose size grew most (a flat
+    one makes a dull first chart; a new one has no history), else the first one."""
+    dates = db.get_analysis_dates(user_id, inst)
+    cmp = db.compare_dates(user_id, dates[-1], dates[0], inst) if len(dates) > 1 else None
+    if cmp is not None:
+        cmp = cmp[cmp["status"] == "existing"]
+    if cmp is None or not len(cmp):
+        return ids[0]
+    best = int(cmp.loc[cmp["size_change_gb"].idxmax(), "series_id"])
+    return best if best in ids else ids[0]
+
+
 def _trends_tab(db: HistoryDatabase, user_id: int, inst: str) -> None:
     series = db.list_series(user_id, inst)
     if len(series) == 0:
         st.info("No series in history yet.")
         return
     titles = dict(zip(series["series_id"], series["series_title"]))
-    selected = st.selectbox("Series", list(titles), format_func=titles.get, key="trend_series")
+    ids = list(titles)
+    selected = st.selectbox(
+        "Series",
+        ids,
+        index=ids.index(_most_grown(db, user_id, inst, ids)),
+        format_func=titles.get,
+        key="trend_series",
+    )
 
     charts = [
         ("Total size", "total_size_gb", lambda v: fmt_size(v)),
