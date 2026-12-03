@@ -6,6 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from sonarr_analyzer.config import demo_enabled
 from sonarr_analyzer.overview import Overview, load_overview
 from sonarr_analyzer.storage import HistoryDatabase
 from sonarr_analyzer.ui.components import (
@@ -193,8 +194,9 @@ def _analyses_tab(db: HistoryDatabase, user_id: int, inst: str, ov: Overview) ->
         column_config={"Mode": pill_column("Mode", MODE_PILLS)},
     )
 
-    with st.expander("Manage history", icon=":material/settings:"):
-        _manage(db, user_id, inst, ov.dates)
+    if not demo_enabled():
+        with st.expander("Manage history", icon=":material/settings:"):
+            _manage(db, user_id, inst, ov.dates)
 
 
 def _manage(db: HistoryDatabase, user_id: int, inst: str, dates: List[str]) -> None:

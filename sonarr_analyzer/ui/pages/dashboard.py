@@ -1,6 +1,7 @@
 import pandas as pd
 import streamlit as st
 
+from sonarr_analyzer.config import demo_enabled
 from sonarr_analyzer.overview import load_overview
 from sonarr_analyzer.ui.components import (
     CHANGE_PILLS,
@@ -77,24 +78,26 @@ def render() -> None:
     if not ov.has_data:
         page_header("Dashboard", f"Instance `{inst}`")
         st.info("No analysis yet for this instance. Run one to see storage, savings and runway.")
-        st.button(
+        if not demo_enabled():
+            st.button(
+                "New analysis",
+                type="primary",
+                icon=":material/play_arrow:",
+                on_click=go_to,
+                args=("analysis",),
+            )
+        return
+
+    actions = page_header("Dashboard", _caption(inst, ov))
+    actions.button("History", icon=":material/history:", on_click=go_to, args=("history",))
+    if not demo_enabled():
+        actions.button(
             "New analysis",
             type="primary",
             icon=":material/play_arrow:",
             on_click=go_to,
             args=("analysis",),
         )
-        return
-
-    actions = page_header("Dashboard", _caption(inst, ov))
-    actions.button("History", icon=":material/history:", on_click=go_to, args=("history",))
-    actions.button(
-        "New analysis",
-        type="primary",
-        icon=":material/play_arrow:",
-        on_click=go_to,
-        args=("analysis",),
-    )
 
     warning = staleness_warning(ov)
     if warning:
@@ -169,7 +172,8 @@ def render() -> None:
                 else "Changes appear after the second analysis."
             )
 
-    f_col, s_col = st.columns([3, 2])
+    # The demo has no Scheduler page: the forecast takes the whole row
+    f_col, s_col = (st.container(), None) if demo_enabled() else st.columns([3, 2])
     with f_col, st.container(border=True):
         st.header("Storage forecast", anchor=False)
         if ov.trend is None:
@@ -178,6 +182,8 @@ def render() -> None:
             st.markdown(forecast_line(ov))
             capacity = ov.trend.last_value_gb + ov.free_gb if ov.free_gb is not None else None
             forecast_chart(ov.trends, ov.trend, capacity, height=130, legend=False)
+    if s_col is None:
+        return
     with s_col, st.container(border=True):
         section_header("Schedules", "Manage", "scheduler", key="dash_sched")
         schedules = db.list_schedules(user_id)

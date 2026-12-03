@@ -748,3 +748,41 @@ def test_demo_without_its_data_says_so(demo_mode):
     _assert_ok(at)
     assert any("demo data" in e.value for e in at.error)
     assert not at.text_input  # neither the first-run form nor sign-in
+
+
+def _labels(at):
+    return [b.label for b in at.button]
+
+
+@pytest.mark.parametrize("page", DEMO_PAGES)
+def test_demo_banner_on_every_page(demo_app, page):
+    _go(demo_app, page)
+    banner = [i.value for i in demo_app.info if "Demo with example data" in i.value]
+    assert banner and "https://sonarr-analyzer.dev/docs/quick-start/" in banner[0]
+
+
+def test_no_demo_banner_outside_demo_mode(logged_in):
+    assert not [i for i in logged_in.info if "Demo with example data" in i.value]
+
+
+def test_demo_dashboard_has_no_actions_that_write(demo_app):
+    _go(demo_app, "dashboard")
+    assert "New analysis" not in _labels(demo_app)
+    assert not [b for b in demo_app.button if b.key == "dash_sched"]
+    assert "History" in _labels(demo_app)
+
+
+def test_demo_analysis_shows_the_saved_analysis_only(demo_app):
+    _go(demo_app, "analysis")
+    _assert_ok(demo_app)
+    assert "Run analysis" not in _labels(demo_app)
+    assert not [c for c in demo_app.caption if "sonarr.invalid" in c.value or "API key" in c.value]
+    assert not demo_app.warning
+    assert any("saved analysis" in c.value for c in demo_app.caption)
+
+
+def test_demo_history_cannot_be_managed(demo_app):
+    _go(demo_app, "history")
+    _assert_ok(demo_app)
+    assert not [e for e in demo_app.expander if "Manage history" in e.label]
+    assert not {"Delete analysis", "Clean up older analyses"} & set(_labels(demo_app))

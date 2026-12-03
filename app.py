@@ -182,6 +182,14 @@ def render_sidebar() -> None:
 PAGES: Dict[str, "st.Page"] = {}
 
 
+# The banner is the page's first element: start below Streamlit's fixed header (3.75rem)
+DEMO_CSS = '<style>[data-testid="stMainBlockContainer"] { padding-top: 4.5rem; }</style>'
+DEMO_BANNER = (
+    "**Demo with example data:** a made-up library, read-only. "
+    "[Install your own →](https://sonarr-analyzer.dev/docs/quick-start/)"
+)
+
+
 def enter_demo() -> bool:
     """Sign this session in as the demo user, on the demo's main instance."""
     user = get_user_manager().get_user_by_username(demo.DEMO_USER)
@@ -221,6 +229,9 @@ def main() -> None:
         st.switch_page(PAGES[target])
 
     render_sidebar()
+    if demo_enabled():
+        st.html(DEMO_CSS)
+        st.info(DEMO_BANNER, icon=":material/info:")
     current.run()
 
 
