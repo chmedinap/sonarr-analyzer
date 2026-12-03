@@ -4,6 +4,7 @@ Tests for the Streamlit-free analysis pipeline.
 
 import threading
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -85,6 +86,40 @@ def test_compute_metrics_drops_series_without_files():
         {"episode_file_id": [1], "series_id": [1], "size_bytes": [MB], "quality": ["HD"]}
     )
     assert compute_metrics(series_df, files)["series_id"].tolist() == [1]
+
+
+def _old_mode_or(values, default):
+    """compute_metrics' per-group mode before 0.9.1 (Series.mode: ties go to the smallest)."""
+    values = values.dropna()
+    values = values[values != default]
+    return values.mode().iloc[0] if len(values) else default
+
+
+def test_primary_values_match_the_per_group_mode():
+    rng = np.random.default_rng(5)
+    n = 3000
+    files = pd.DataFrame(
+        {
+            "episode_file_id": range(n),
+            "series_id": rng.integers(1, 200, n),
+            "size_bytes": rng.integers(100, 2000, n) * MB,
+            "quality": rng.choice(["HDTV-720p", "WEBDL-1080p", "Bluray-2160p", "Unknown", None], n),
+            "video_codec": rng.choice(["HEVC", "H.264", "AV1", "Unknown", None], n),
+            "quality_resolution": rng.choice([480, 720, 1080, 2160, 0], n),
+        }
+    )
+    files.loc[files["series_id"] == 7, "video_codec"] = "Unknown"  # nothing known: default
+    series_df = pd.DataFrame({"series_id": range(1, 200), "title": "x"})
+    df = compute_metrics(series_df, files).set_index("series_id")
+    by = files.groupby("series_id")
+    for col, out, default in (
+        ("quality", "primary_quality", "Unknown"),
+        ("video_codec", "primary_codec", "Unknown"),
+        ("quality_resolution", "primary_resolution", 0),
+    ):
+        expected = by[col].agg(lambda x, d=default: _old_mode_or(x, d))
+        assert df[out].tolist() == expected.loc[df.index].tolist(), col
+    assert df.loc[7, "primary_codec"] == "Unknown"
 
 
 def test_detect_outliers_single_series_has_no_nan():

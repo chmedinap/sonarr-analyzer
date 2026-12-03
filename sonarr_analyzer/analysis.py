@@ -107,11 +107,16 @@ def episode_file_record(ef: Dict) -> Dict:
     }
 
 
-def _mode_or(series: pd.Series, default):
-    """Most common value, ignoring missing and `default` ("unknown") values."""
-    values = series.dropna()
-    values = values[values != default]
-    return values.mode().iloc[0] if len(values) else default
+def _primary(files: pd.DataFrame, col: str, default) -> pd.Series:
+    """
+    Each series' most common value of `col`, ignoring missing and `default` ("unknown")
+    values; ties go to the smallest value, like Series.mode(). One count for the whole
+    library (a per-series lambda took most of an analysis's time).
+    """
+    known = files.loc[files[col].notna() & (files[col] != default), ["series_id", col]]
+    counts = known.groupby(["series_id", col]).size().rename("n").reset_index()
+    counts = counts.sort_values(["series_id", "n", col], ascending=[True, False, True])
+    return counts.drop_duplicates("series_id").set_index("series_id")[col]
 
 
 def compute_metrics(series_df: pd.DataFrame, episodefile_df: pd.DataFrame) -> pd.DataFrame:
@@ -140,13 +145,17 @@ def compute_metrics(series_df: pd.DataFrame, episodefile_df: pd.DataFrame) -> pd
     series_stats["total_minutes"] = minutes
     series_stats["mb_per_min"] = series_stats["bytes_with_runtime"] / (1024**2) / minutes
 
-    modes = pd.DataFrame(
-        {
-            "primary_quality": grouped["quality"].agg(lambda x: _mode_or(x, "Unknown")),
-            "primary_codec": grouped["video_codec"].agg(lambda x: _mode_or(x, "Unknown")),
-            "primary_resolution": grouped["quality_resolution"].agg(lambda x: _mode_or(x, 0)),
-        }
-    ).reset_index()
+    modes = (
+        pd.DataFrame(
+            {
+                "primary_quality": _primary(files, "quality", "Unknown"),
+                "primary_codec": _primary(files, "video_codec", "Unknown"),
+                "primary_resolution": _primary(files, "quality_resolution", 0),
+            }
+        )
+        .rename_axis("series_id")
+        .reset_index()
+    )
     series_stats = series_stats.merge(modes, on="series_id", how="left")
     series_stats = series_stats.drop(columns=["bytes_with_runtime"])
 
