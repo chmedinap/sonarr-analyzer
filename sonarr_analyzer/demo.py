@@ -173,7 +173,7 @@ class FakeSonarr:
         self.series = series
         self.disk_total_gb = disk_total_gb
         self.other_gb = other_gb
-        # Reuse the files of series that haven't changed since `previous` (a week earlier)
+        # Reuse the files of series that haven't changed since `previous` (the analysis before)
         before = {s.id: s for s in previous.series} if previous else {}
         self._files = {
             s.id: previous._files[s.id] if before.get(s.id) == s else episode_files(s)
@@ -212,7 +212,8 @@ class FakeSonarr:
 # A year of history
 # ---------------------------------------------------------------------------
 
-WEEKS = 52  # the history spans a year: one analysis a week, the latest a couple of hours ago
+WEEKS = 52  # the history spans a year, the latest analysis a couple of hours ago
+EVERY_WEEKS = 2  # weekly took ~22 s to seed on a Mac; keep startup short on a small server
 MANUAL_SHARE = 0.2  # the rest look scheduled
 
 
@@ -286,13 +287,13 @@ def _library_gb(series: List[DemoSeries]) -> float:
 
 
 def seed_history(db: HistoryDatabase, user_id: int, now: datetime) -> None:
-    """Save a year of weekly analyses for every profile, the latest about two hours before `now`."""
+    """Save a year of analyses for every profile, the latest about two hours before `now`."""
     latest = now.replace(second=0, microsecond=0) - timedelta(hours=2)
     for profile in PROFILES:
         rng = random.Random(profile.seed)
         disk_gb = _library_gb(library_at(profile, WEEKS)) + profile.other_gb + profile.free_end_gb
         fake = None
-        for week in range(WEEKS + 1):
+        for week in range(0, WEEKS + 1, EVERY_WEEKS):
             fake = FakeSonarr(library_at(profile, week), disk_gb, profile.other_gb, fake)
             result = run_analysis(fake, max_workers=1)
             # A real run takes seconds (one request per series), not the fake's milliseconds
