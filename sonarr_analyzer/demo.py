@@ -358,7 +358,7 @@ def prepare(now: datetime) -> None:
     marker = data / MARKER
     if any(data.iterdir()) and not marker.exists():
         raise RealDataError(
-            f"{data} is not demo data: demo mode only starts on an empty data directory "
+            f"{data.resolve()} is not demo data: demo mode only starts on an empty data directory "
             "or one it created. Never point SONARR_ANALYZER_DEMO=1 at a real install."
         )
     # Marker first: if seeding fails halfway, the next start may still clean up

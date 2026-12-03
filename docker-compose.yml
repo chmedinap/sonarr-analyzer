@@ -25,6 +25,8 @@ services:
       # Without it every client looks like the proxy and 10 failed sign-ins from anyone
       # block sign-in for everybody for 10 minutes. Never "*" if port 8502 is exposed.
       # - FORWARDED_ALLOW_IPS=172.18.0.2
+      # Never set SONARR_ANALYZER_DEMO here: it is for the public demo only (made-up
+      # data, no sign-in, read-only), and it refuses to start on a data volume in use.
 
     # Persistent data volume for:
     # - User database (users.db)
