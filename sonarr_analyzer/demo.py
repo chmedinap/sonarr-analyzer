@@ -6,8 +6,13 @@ shows still comes from the real analysis code (run_analysis on a FakeSonarr).
 
 import math
 import random
-from dataclasses import dataclass
-from typing import Dict, List, Sequence, Tuple
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from functools import lru_cache
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from sonarr_analyzer.analysis import run_analysis
+from sonarr_analyzer.storage import DATE_FORMAT, HistoryDatabase
 
 MB = 1024**2
 GB = 1024**3
@@ -32,74 +37,21 @@ LAST_YEAR = 2026
 SEASON_LENGTH = 10
 
 # Invented words and places, so titles don't name real shows
-ADJECTIVES = (
-    "Amber",
-    "Hollow",
-    "Quiet",
-    "Copper",
-    "Glass",
-    "Paper",
-    "Velvet",
-    "Northern",
-    "Salt",
-    "Brass",
-    "Gentle",
-    "Restless",
-    "Silver",
-    "Distant",
-    "Crooked",
-    "Painted",
-    "Sunken",
-    "Wandering",
-    "Patient",
-    "Borrowed",
-    "Second",
-    "Tidal",
-    "Rusted",
-    "Woven",
-    "Kindred",
+ADJECTIVES = tuple(
+    "Amber Hollow Quiet Copper Glass Paper Velvet Northern Salt Brass Gentle Restless Silver "
+    "Distant Crooked Painted Sunken Wandering Patient Borrowed Second Tidal Rusted Woven "
+    "Kindred".split()
 )
-NOUNS = (
-    "Harbor",
-    "Orchard",
-    "Meridian",
-    "Lighthouse",
-    "Atlas",
-    "Foundry",
-    "Garden",
-    "Signal",
-    "Archive",
-    "Bridge",
-    "Ledger",
-    "Compass",
-    "Lantern",
-    "Quarry",
-    "Canal",
-    "Observatory",
-    "Greenhouse",
-    "Ferry",
-    "Workshop",
-    "Almanac",
-    "Parish",
-    "Terrace",
-    "Telegraph",
-    "Mill",
+NOUNS = tuple(
+    "Harbor Orchard Meridian Lighthouse Atlas Foundry Garden Signal Archive Bridge Ledger "
+    "Compass Lantern Quarry Canal Observatory Greenhouse Ferry Workshop Almanac Parish Terrace "
+    "Telegraph Mill".split()
 )
-PLACES = (
-    "Wexmoor",
-    "Calder Bay",
-    "Port Ellery",
-    "Thistlewick",
-    "Marrowdale",
-    "Linden Cross",
-    "Oxbury",
-    "Fenwick Hill",
-    "Saltmarsh",
-    "Ravensholm",
-    "Brindle",
-    "Kestrel Point",
+PLACES = tuple(
+    "Wexmoor,Calder Bay,Port Ellery,Thistlewick,Marrowdale,Linden Cross,Oxbury,Fenwick Hill,"
+    "Saltmarsh,Ravensholm,Brindle,Kestrel Point".split(",")
 )
-PLACE_SUFFIXES = ("Station", "Files", "Nights", "Diaries", "Society", "Rescue", "Line", "Club")
+PLACE_SUFFIXES = tuple("Station Files Nights Diaries Society Rescue Line Club".split())
 
 
 @dataclass
@@ -114,7 +66,12 @@ class DemoSeries:
     resolution: int
     runtime_min: float
     mb_per_min: float
-    episodes: int
+    episodes: int  # at the latest analysis
+    # Its year in the demo, in weeks since the first analysis
+    added: int = 0
+    removed: Optional[int] = None
+    reencoded: Optional[int] = None  # the week its H.264 files became HEVC
+    gained: int = 0  # episodes added during the year
 
 
 def _pick(rng: random.Random, options: Sequence[Tuple]) -> Tuple:
@@ -206,11 +163,22 @@ class FakeSonarr:
 
     ROOT = "/data/tv"
 
-    def __init__(self, series: List[DemoSeries], disk_total_gb: float, other_gb: float):
+    def __init__(
+        self,
+        series: List[DemoSeries],
+        disk_total_gb: float,
+        other_gb: float,
+        previous: Optional["FakeSonarr"] = None,
+    ):
         self.series = series
         self.disk_total_gb = disk_total_gb
         self.other_gb = other_gb
-        self._files = {s.id: episode_files(s) for s in series}
+        # Reuse the files of series that haven't changed since `previous` (a week earlier)
+        before = {s.id: s for s in previous.series} if previous else {}
+        self._files = {
+            s.id: previous._files[s.id] if before.get(s.id) == s else episode_files(s)
+            for s in series
+        }
 
     def get_series(self) -> List[Dict]:
         return [
@@ -238,3 +206,103 @@ class FakeSonarr:
 
     def get_root_folders(self) -> List[Dict]:
         return [{"path": self.ROOT}]
+
+
+# ---------------------------------------------------------------------------
+# A year of history
+# ---------------------------------------------------------------------------
+
+WEEKS = 52  # the history spans a year: one analysis a week, the latest a couple of hours ago
+MANUAL_SHARE = 0.2  # the rest look scheduled
+
+
+@dataclass(frozen=True)
+class Profile:
+    """One demo instance and how its library changes over the year."""
+
+    name: str
+    seed: int
+    start_series: int  # at the first analysis, including the ones deleted later
+    end_series: int  # at the latest analysis
+    removed: int  # series deleted during the year
+    reencoded: int  # H.264 series re-encoded to HEVC in one batch
+    remuxes: int  # huge 4K remuxes added during the year: the obvious outliers
+    other_gb: float  # non-library data on the library's disk
+    free_end_gb: float  # free space at the latest analysis (sets the disk size)
+    runtime: Optional[Tuple[float, float]] = None  # episode length override, minutes
+
+
+PROFILES = (
+    Profile("media-server", 11, 420, 560, 6, 15, 3, other_gb=6000, free_end_gb=7000),
+    Profile("anime", 23, 110, 140, 3, 12, 1, other_gb=900, free_end_gb=500, runtime=(22, 25)),
+)
+
+
+@lru_cache(maxsize=None)
+def _timeline(profile: Profile) -> Tuple[DemoSeries, ...]:
+    """Every series the instance ever had, as it is at the end, with its year's events."""
+    rng = random.Random(profile.seed)
+    series = make_library(profile.end_series + profile.removed, profile.seed)
+    if profile.runtime:
+        series = [replace(s, runtime_min=rng.uniform(*profile.runtime)) for s in series]
+    rng.shuffle(series)
+    initial, newcomers = series[: profile.start_series], series[profile.start_series :]
+    gone = initial[: profile.removed]
+    kept = initial[profile.removed :]
+
+    events: Dict[int, Dict] = {s.id: {} for s in series}
+    for s in gone:
+        events[s.id]["removed"] = rng.randint(8, WEEKS - 4)
+    for s in newcomers:
+        events[s.id]["added"] = rng.randint(1, WEEKS)
+    for s in newcomers[: profile.remuxes]:
+        mb = rng.uniform(70, 110)
+        events[s.id].update(codec="x265", resolution=2160, mb_per_min=mb)
+    batch = rng.randint(WEEKS // 2, WEEKS - 6)
+    hevc = [s for s in kept if s.codec == "x265"]
+    for s in rng.sample(hevc, profile.reencoded):
+        events[s.id]["reencoded"] = batch
+    for s in kept:
+        if s.status == "continuing" and s.episodes > 2:
+            events[s.id]["gained"] = rng.randint(1, min(16, s.episodes - 1))
+    return tuple(replace(s, **events[s.id]) for s in sorted(series, key=lambda s: s.id))
+
+
+def library_at(profile: Profile, week: int) -> List[DemoSeries]:
+    """The instance's library `week` weeks after the first analysis (WEEKS = the latest)."""
+    library = []
+    for s in _timeline(profile):
+        if s.added > week or (s.removed is not None and s.removed <= week):
+            continue
+        s = replace(s, episodes=s.episodes - round(s.gained * (1 - week / WEEKS)))
+        if s.reencoded is not None and week < s.reencoded:
+            s = replace(s, codec="h264", mb_per_min=s.mb_per_min * 2)
+        library.append(s)
+    return library
+
+
+def _library_gb(series: List[DemoSeries]) -> float:
+    return sum(f["size"] for s in series for f in episode_files(s)) / GB
+
+
+def seed_history(db: HistoryDatabase, user_id: int, now: datetime) -> None:
+    """Save a year of weekly analyses for every profile, the latest about two hours before `now`."""
+    latest = now.replace(second=0, microsecond=0) - timedelta(hours=2)
+    for profile in PROFILES:
+        rng = random.Random(profile.seed)
+        disk_gb = _library_gb(library_at(profile, WEEKS)) + profile.other_gb + profile.free_end_gb
+        fake = None
+        for week in range(WEEKS + 1):
+            fake = FakeSonarr(library_at(profile, week), disk_gb, profile.other_gb, fake)
+            result = run_analysis(fake, max_workers=1)
+            # A real run takes seconds (one request per series), not the fake's milliseconds
+            result.duration_s = 1 + len(fake.series) / 100 * rng.uniform(0.8, 1.4)
+            manual = rng.random() < MANUAL_SHARE
+            db.save_result(
+                user_id,
+                result,
+                (latest - timedelta(weeks=WEEKS - week)).strftime(DATE_FORMAT),
+                profile.name,
+                source="manual" if manual else "scheduled",
+                triggered_by="demo" if manual else None,
+            )

@@ -2,12 +2,17 @@
 Tests for the public demo's made-up library (sonarr_analyzer.demo).
 """
 
+from datetime import datetime, timedelta
+
 import pandas as pd
 import pytest
 
 from sonarr_analyzer import config
 from sonarr_analyzer.analysis import METRIC_PER_MINUTE, run_analysis
-from sonarr_analyzer.demo import FakeSonarr, make_library
+from sonarr_analyzer.demo import PROFILES, FakeSonarr, library_at, make_library, seed_history
+from sonarr_analyzer.overview import load_overview
+from sonarr_analyzer.storage import HistoryDatabase
+from sonarr_analyzer.ui.library import staleness_warning
 
 N = 600
 
@@ -90,3 +95,75 @@ def test_same_seed_same_library():
     assert a.get_series() == b.get_series()
     assert a.get_episode_files(1) == b.get_episode_files(1)
     assert a.get_series() != c.get_series()
+
+
+# ---------------------------------------------------------------------------
+# A year of history (Task 2)
+# ---------------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 3, 14, 30)
+USER = 1
+
+
+@pytest.fixture(scope="module")
+def history(tmp_path_factory):
+    db = HistoryDatabase(str(tmp_path_factory.mktemp("demo") / "history.db"))
+    seed_history(db, USER, NOW)
+    return db
+
+
+@pytest.fixture(scope="module")
+def overviews(history):
+    return {p.name: load_overview(history, USER, p.name) for p in PROFILES}
+
+
+def test_two_instances_with_a_year_of_analyses(overviews):
+    assert set(overviews) == {"media-server", "anime"}
+    for ov in overviews.values():
+        first, last = pd.Timestamp(ov.dates[-1]), pd.Timestamp(ov.dates[0])
+        assert (last - first).days >= 330
+        assert len(ov.dates) >= 20
+
+
+def test_every_dashboard_number_has_data(overviews):
+    for name, ov in overviews.items():
+        assert ov.trend is not None and ov.trend.gb_per_month > 0, name
+        assert ov.runway is not None and ov.runway_with_reencode is not None, name
+        assert ov.candidate_count and ov.recoverable_gb, name
+        assert ov.latest["outlier_count"] > 0, name
+        assert ov.other_gb is not None, name
+
+
+def test_anime_fills_up_first(overviews):
+    assert overviews["anime"].runway.date < overviews["media-server"].runway.date
+    assert overviews["media-server"].runway.months > 6
+
+
+def test_storage_sometimes_drops(overviews):
+    for name, ov in overviews.items():
+        sizes = ov.trends.sort_values("analysis_date")["total_storage_gb"]
+        assert (sizes.diff() < 0).any(), name
+
+
+def test_compare_shows_new_and_removed_series(history, overviews):
+    ov = overviews["media-server"]
+    cmp = history.compare_dates(USER, ov.dates[-1], ov.dates[0], "media-server")
+    assert {"new", "removed", "existing"} <= set(cmp["status"])
+
+
+def test_latest_analysis_is_fresh(overviews):
+    for ov in overviews.values():
+        age = NOW - pd.Timestamp(ov.dates[0]).to_pydatetime()
+        assert timedelta(0) < age < timedelta(days=1)
+        assert staleness_warning(ov, now=NOW) is None
+
+
+def test_both_sources_appear(overviews):
+    sources = set(overviews["media-server"].trends["source"])
+    assert sources == {"scheduled", "manual"}
+
+
+def test_timeline_is_deterministic():
+    profile = PROFILES[0]
+    assert library_at(profile, 10) == library_at(profile, 10)
+    assert library_at(profile, 10) != library_at(profile, 40)
