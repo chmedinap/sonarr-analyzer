@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- 🎬 The image can run the project's public demo: with `SONARR_ANALYZER_DEMO=1` it makes up an example library with a year of history at every start, signs every visitor in to one read-only account, and shows only the Dashboard, Analysis and History & forecast pages. It never connects to Sonarr and turns off the mobile API and the scheduler. **It is for the public demo only: never set it on your own server.** It refuses to start over a data folder that holds real data, and changes nothing in it
+
+### Changed
+- 🔄 History & forecast → Series trends opens on the series that grew most since the first analysis, instead of the first one in alphabetical order, which often had a flat line
+
 ## v0.8.2 (2026-11-30)
 
 ### Fixed
