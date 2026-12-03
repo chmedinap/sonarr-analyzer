@@ -55,6 +55,7 @@ Every user-visible change adds its entry to `CHANGELOG.md` under `## Unreleased`
    - the GitHub release has the right notes;
    - if the README changed, upload it as the Docker Hub description, with relative links made absolute.
 7. **Website**: publish the release's docs (below).
+8. **Public demo** (https://demo.sonarr-analyzer.dev): move it to the new image, pinned by its multi-arch digest, then open it and check it shows the example data. The steps are in the maintainer's private demos-server notes, not in this repo.
 
 ## Website
 
