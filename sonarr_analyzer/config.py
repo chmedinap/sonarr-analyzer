@@ -73,6 +73,11 @@ def api_enabled() -> bool:
     return os.environ.get("SONARR_ANALYZER_API", "1") != "0"
 
 
+def demo_enabled() -> bool:
+    """SONARR_ANALYZER_DEMO=1: the public, read-only demo with made-up data (never at home)."""
+    return os.environ.get("SONARR_ANALYZER_DEMO", "0") == "1"
+
+
 def public_url() -> str:
     """The API address the phones use (SONARR_ANALYZER_PUBLIC_URL), e.g. behind a proxy."""
     return os.environ.get("SONARR_ANALYZER_PUBLIC_URL", "").strip().rstrip("/")
