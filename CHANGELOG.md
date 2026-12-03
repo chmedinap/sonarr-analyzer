@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.9.1 (2026-12-03)
 
 ### Fixed
-- ⚡ Full analyses spend about a third of the time they did computing each series' primary codec, quality and resolution (0.42 s → 0.13 s for 700 series), which was most of the work after Sonarr answers. Results are the same
+- ⚡ Once Sonarr has answered, a full analysis computes its results about 3× faster (0.42 s → 0.13 s for 700 series). Most of that time went into finding each series' primary codec, quality and resolution. The results are the same
 
 ## v0.9.0 (2026-12-03)
 
