@@ -7,7 +7,9 @@
 
 A self-hosted web app that analyses your [Sonarr](https://sonarr.tv) library. It finds oversized series, estimates how much re-encoding to HEVC would free, keeps a history of every analysis and forecasts when your disks fill up. Several users can share one install, each with their own Sonarr instances, history and schedules, and Sonarr API keys are stored encrypted.
 
-**📖 Documentation: [sonarr-analyzer.dev](https://sonarr-analyzer.dev/docs/)**
+**📖 Documentation: [sonarr-analyzer.dev](https://sonarr-analyzer.dev/)**
+
+**▶️ Demo: [demo.sonarr-analyzer.dev](https://demo.sonarr-analyzer.dev/)**
 
 ## Quick start
 
