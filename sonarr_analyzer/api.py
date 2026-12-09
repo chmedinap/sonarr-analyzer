@@ -1,5 +1,5 @@
 """
-Read-only JSON API for the mobile apps (spec/SPEC-mobile-api.md), served by uvicorn on
+Read-only JSON API for the mobile apps (https://sonarr-analyzer.dev/docs/api/), served by uvicorn on
 its own port next to the Streamlit app. Run with: uvicorn sonarr_analyzer.api:app
 """
 

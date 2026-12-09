@@ -1,5 +1,5 @@
 """
-Mobile API (sonarr_analyzer.api): the v1 contract in spec/SPEC-mobile-api.md.
+Mobile API (sonarr_analyzer.api): the v1 contract (https://sonarr-analyzer.dev/docs/api/).
 """
 
 import hashlib

@@ -307,7 +307,7 @@ class TestUserManager(unittest.TestCase):
 
 
 class TestApiTokens(unittest.TestCase):
-    """Device tokens for the mobile API (spec/SPEC-mobile-api.md, api-auth)."""
+    """Device tokens for the mobile API (https://sonarr-analyzer.dev/docs/api/)."""
 
     def setUp(self):
         self.test_db = "test_tokens_temp.db"
@@ -442,7 +442,7 @@ class TestApiTokens(unittest.TestCase):
 
 
 class TestPairingCodes(unittest.TestCase):
-    """One-time codes shown as a QR in My profile (spec/SPEC-mobile-api.md, api-auth)."""
+    """One-time codes shown as a QR in My profile (https://sonarr-analyzer.dev/docs/api/)."""
 
     def setUp(self):
         self.test_db = "test_pairing_temp.db"
