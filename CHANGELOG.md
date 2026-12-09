@@ -114,7 +114,7 @@
 ## v0.6.0 (2026-10-18)
 
 ### Added
-- ➕ Redesigned UI (design reference in `docs/design`): grouped sidebar navigation with the instance selector and a "last analysis" summary; dashboard with a 7-metric strip (incl. disk runway and recoverable space), top candidates / outliers / changes, mini forecast and schedules; analysis run panel with live progress and a single result line, savings-first tabs; forecast-first history with R² and runway range; Instances, Scheduler and Users as tables/cards with dialogs
+- ➕ Redesigned UI: grouped sidebar navigation with the instance selector and a "last analysis" summary; dashboard with a 7-metric strip (incl. disk runway and recoverable space), top candidates / outliers / changes, mini forecast and schedules; analysis run panel with live progress and a single result line, savings-first tabs; forecast-first history with R² and runway range; Instances, Scheduler and Users as tables/cards with dialogs
 - ➕ Light and dark theme in `.streamlit/config.toml`
 - ➕ Runway "with re-encoding": the disk-full date if the candidates were re-encoded
 - ➕ Analyses record their source (scheduled / manual and user), duration, recoverable space and candidate count; per-series savings are kept in history, so the dashboard needs no live analysis

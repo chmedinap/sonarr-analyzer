@@ -34,15 +34,3 @@ Thumbs.db
 *.swo
 .idea/
 .vscode/
-
-# Claude Code local settings
-.claude/
-
-# Private planning docs (local only)
-spec/
-tasks/
-
-# Private maintainer notes
-RELEASING.md
-docs/design/
-ROADMAP.md
