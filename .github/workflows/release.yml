@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag vX.Y.Z publishes the image and the GitHub release from that exact commit.
-# `latest` moves only after the pushed image passes the smoke test. Process: RELEASING.md.
+# `latest` moves only after the pushed image passes the smoke test.
 on:
   push:
     # Plain versions only: a tag like v1.0.0-rc1 must not move `latest`

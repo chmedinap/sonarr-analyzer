@@ -41,3 +41,7 @@ Thumbs.db
 # Private planning docs (local only)
 spec/
 tasks/
+
+# Private maintainer notes
+RELEASING.md
+ROADMAP.md
