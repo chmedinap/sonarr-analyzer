@@ -44,4 +44,5 @@ tasks/
 
 # Private maintainer notes
 RELEASING.md
+docs/design/
 ROADMAP.md

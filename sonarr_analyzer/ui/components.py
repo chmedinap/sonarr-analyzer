@@ -1,7 +1,7 @@
 """
 Building blocks shared by the pages: formatting, the metric strip, status pills in
 tables, cross-page links and the forecast chart. Colours follow the theme in
-.streamlit/config.toml (design: docs/design).
+.streamlit/config.toml.
 """
 
 import re
@@ -27,7 +27,7 @@ WARNING = "#c98a1a"
 MUTED = "#9ba2ac"
 CODEC_COLORS = {"H.264": WARNING, "HEVC": ACCENT, "AV1": POSITIVE}
 BAND = "rgba(43,99,198,0.12)"
-# The same tokens in the dark theme (docs/design): Plotly and pandas Stylers need literal colours
+# The same tokens in the dark theme: Plotly and pandas Stylers need literal colours
 DARK_TOKENS = {
     ACCENT: "#78a8f3",
     POSITIVE: "#58c792",

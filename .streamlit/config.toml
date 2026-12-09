@@ -15,7 +15,7 @@ hideWelcomeMessage = true
 [client]
 showErrorDetails = "none"
 
-# "Dense console" theme (docs/design). Source Sans 3 / Source Code Pro are Streamlit's
+# "Dense console" theme. Source Sans 3 / Source Code Pro are Streamlit's
 # default fonts, so no font keys are needed.
 [theme]
 baseRadius = "0.5rem"
